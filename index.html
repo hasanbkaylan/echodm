@@ -338,7 +338,16 @@
                 <span id="lbl-ai-analyze">Gemini Derin Analiz</span>
               </button>
             </div>
-            <textarea id="new-system-prompt" rows="6" placeholder="JSON yüklediğinde burası otomatik ve detaylı olarak oluşturulur. Dilersen düzenleyebilir veya kendin yazabilirsin..." class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500 leading-relaxed"></textarea>
+            <div id="ai-progress-new" class="hidden mb-2 rounded-xl bg-purple-500/10 border border-purple-500/25 p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] text-purple-200">
+                <span id="ai-progress-new-text" class="truncate">Tüm mesajlar okunuyor...</span>
+                <span id="ai-progress-new-pct" class="font-bold shrink-0 ml-2">0%</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                <div id="ai-progress-new-bar" class="h-full gradient-brand transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+            <textarea id="new-system-prompt" rows="7" placeholder="JSON yüklediğinde burası otomatik ve detaylı olarak oluşturulur. Dilersen düzenleyebilir veya kendin yazabilirsin..." class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500 leading-relaxed"></textarea>
           </div>
         </div>
 
@@ -387,7 +396,16 @@
                 <span id="lbl-prof-refine">Gemini ile Yenile</span>
               </button>
             </div>
-            <textarea id="prof-prompt" rows="9" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-purple-500 leading-relaxed"></textarea>
+            <div id="ai-progress-prof" class="hidden mb-2 rounded-xl bg-purple-500/10 border border-purple-500/25 p-2.5 space-y-1.5">
+              <div class="flex items-center justify-between text-[11px] text-purple-200">
+                <span id="ai-progress-prof-text" class="truncate">Tüm mesajlar okunuyor...</span>
+                <span id="ai-progress-prof-pct" class="font-bold shrink-0 ml-2">0%</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                <div id="ai-progress-prof-bar" class="h-full gradient-brand transition-all duration-300" style="width: 0%"></div>
+              </div>
+            </div>
+            <textarea id="prof-prompt" rows="10" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-purple-500 leading-relaxed"></textarea>
           </div>
 
           <div class="pt-2 border-t border-white/[0.06]">
@@ -970,6 +988,13 @@ Kurallar:
       const wordCounts = {};
       const bigramCounts = {};
       const slangCounts = {};
+      const starterCounts = {};
+      const shortReplyCounts = {};
+      const replyDelaysSec = [];
+      let ellipsisCount = 0;
+      let capsShoutCount = 0;
+      let trCharMsgs = 0;
+      let asciiOnlyMsgs = 0;
 
       const slangDict = [
         'knk', 'kanka', 'kankam', 'aq', 'amk', 'mk', 'ya', 'yaa', 'valla', 'vallahi', 'harbi', 'harbiden',
@@ -982,12 +1007,16 @@ Kurallar:
       const slangSet = new Set(slangDict);
       const stopWords = new Set(['ve', 'bir', 'bu', 'da', 'de', 'ki', 'mi', 'mı', 'mu', 'mü', 'ne', 'ama', 'ben', 'sen', 'o', 'çok', 'var', 'yok', 'için', 'gibi', 'daha', 'en', 'the', 'and', 'to', 'of', 'in', 'is', 'it', 'you', 'that', 'a', 'an']);
 
-      // Double-texting rhythm calculation
+      // Double-texting rhythm & median reply delay calculation
       for (let i = 0; i < messages.length; i++) {
         if (messages[i].sender === friendName) {
           const prevSame = i > 0 && messages[i - 1].sender === friendName;
           if (!prevSame) {
             friendTurnStarts++;
+            if (i > 0 && messages[i].ts && messages[i - 1].ts) {
+              const diffSec = (messages[i].ts - messages[i - 1].ts) / 1000;
+              if (diffSec >= 1 && diffSec <= 3600 * 6) replyDelaysSec.push(diffSec);
+            }
             if (i + 1 < messages.length && messages[i + 1].sender === friendName) {
               doubleTextEvents++;
             }
@@ -1008,7 +1037,21 @@ Kurallar:
         if (t.endsWith('.')) dotEndCount++;
         if (t.includes('?')) questionCount++;
         if (t.includes('!')) exclCount++;
-        if (/(.)\1{2,}/i.test(t) && !/https?:/i.test(t)) elongateCount++;
+        if (t.includes('...') || t.includes('…')) ellipsisCount++;
+        if (textNoUrl.length >= 4 && textNoUrl === textNoUrl.toUpperCase() && /[A-ZÇĞİÖŞÜ]/.test(textNoUrl)) capsShoutCount++;
+        if (/[çğıöşüÇĞİÖŞÜ]/.test(textNoUrl)) trCharMsgs++;
+        else if (/[a-zA-Z]{4,}/.test(textNoUrl)) asciiOnlyMsgs++;
+        if (/(.)\1{2,}/i.test(textNoUrl)) elongateCount++;
+
+        // Starters & exact short replies
+        if (words.length >= 1) {
+          const firstTok = words[0].toLowerCase().replace(/[^a-zçğıöşü0-9]/gi, '');
+          if (firstTok.length >= 2) starterCounts[firstTok] = (starterCounts[firstTok] || 0) + 1;
+        }
+        if (words.length <= 2 && textNoUrl.length >= 1 && textNoUrl.length <= 18) {
+          const sr = textNoUrl.toLowerCase();
+          shortReplyCounts[sr] = (shortReplyCounts[sr] || 0) + 1;
+        }
 
         // Time-of-day distribution
         if (m.ts) {
@@ -1057,10 +1100,20 @@ Kurallar:
       const exclPct = Math.round((exclCount / n) * 100);
       const elongatePct = Math.round((elongateCount / n) * 100);
 
-      const topEmojis = Object.entries(emojiCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([e]) => e);
-      const topWords = Object.entries(wordCounts).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([w]) => w);
-      const topSlang = Object.entries(slangCounts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([w, c]) => `${w}(${c})`);
-      const topBigrams = Object.entries(bigramCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([b]) => b);
+      const ellipsisPct = Math.round((ellipsisCount / n) * 100);
+      const capsPct = Math.round((capsShoutCount / n) * 100);
+      const trCharTotal = trCharMsgs + asciiOnlyMsgs;
+      const trCharPct = trCharTotal ? Math.round((trCharMsgs / trCharTotal) * 100) : 50;
+      replyDelaysSec.sort((a, b) => a - b);
+      const medSec = replyDelaysSec.length ? replyDelaysSec[Math.floor(replyDelaysSec.length / 2)] : 0;
+      const medianReplyLabel = !medSec ? '—' : medSec < 60 ? `${Math.round(medSec)} sn` : medSec < 3600 ? `${Math.round(medSec / 60)} dk` : `${(medSec / 3600).toFixed(1)} sa`;
+
+      const topEmojis = Object.entries(emojiCounts).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([e]) => e);
+      const topWords = Object.entries(wordCounts).sort((a, b) => b[1] - a[1]).slice(0, 18).map(([w]) => w);
+      const topSlang = Object.entries(slangCounts).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([w, c]) => `${w}(${c})`);
+      const topBigrams = Object.entries(bigramCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([b]) => b);
+      const topStarters = Object.entries(starterCounts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([w]) => w);
+      const topShortReplies = Object.entries(shortReplyCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([w]) => w);
 
       const laughLabels = { random: 'random (asdasd/sdf)', jsjs: 'jsjsj/sjsj', haha: 'hahaha', lol: 'lol/lmao', emoji: '😂/💀 emoji' };
       const topLaughEntry = Object.entries(laughCounts).sort((a, b) => b[1] - a[1])[0];
@@ -1103,9 +1156,14 @@ Kurallar:
         `- Büyük/küçük harf: %${lowercasePct} oranında tamamen küçük harf kullanırsın (${lowercasePct > 60 ? 'hep küçük harfle yaz' : 'normal/karışık yaz'}).`,
         `- Noktalama: Cümle sonuna nokta koyma oranın %${dotPct} (${dotPct < 20 ? 'nokta koyma' : 'bazen nokta koy'}), soru sorma oranın %${questionPct}, ünlem oranın %${exclPct}.`,
         `- Harf uzatma alışkanlığı: %${elongatePct}${elongatePct > 10 ? ' (bazen "yaaa", "offf", "iyiii" gibi harf uzatırsın).' : ' (nadir).'}`,
+        `- Türkçe karakter kullanımı (çğışöü): %${trCharPct}${trCharPct < 45 ? ' (çoğu zaman ingilizce klavye gibi s/c/g/o/u/i yazarsın).' : ' (doğal Türkçe karakter kullanırsın).'}`,
+        `- Büyük harfle bağırma/vurgu: %${capsPct}, üç nokta (...) kullanımı: %${ellipsisPct}.`,
+        `- Tipik yanıt hızı (ritim): ${medianReplyLabel}.`,
         `- Gülme tarzın: ${laughStyle}.`,
         `- En aktif olduğun saatler: ${activeTime}.`,
         topEmojis.length ? `- En sık kullandığın emojiler: ${topEmojis.join(' ')} (dozunda kullan).` : `- Çok nadir emoji kullanırsın.`,
+        topShortReplies.length ? `- En sık verdiğin kısa 1-2 kelimelik tepkiler: ${topShortReplies.join(', ')}.` : '',
+        topStarters.length ? `- Mesajlara genelde şu kelimelerle başlarsın: ${topStarters.join(', ')}.` : '',
         topSlang.length ? `- Sık kullandığın hitap/argo/dolgu kelimeleri: ${topSlang.join(', ')}.` : '',
         topBigrams.length ? `- Tipik ikili ifadelerin: ${topBigrams.join(', ')}.` : '',
         topWords.length ? `- Öne çıkan kelimelerin: ${topWords.join(', ')}.` : '',
@@ -1125,13 +1183,19 @@ Kurallar:
           dotPct,
           questionPct,
           elongatePct,
+          ellipsisPct,
+          capsPct,
+          trCharPct,
+          medianReplyLabel,
           laughStyle,
           activeTime,
           topEmojis,
+          topStarters,
+          topShortReplies,
           topBigrams,
           slangHits: topSlang
         },
-        rawPairs: rawPairs.slice(-700),
+        rawPairs: rawPairs.slice(-15000),
         prompt: styleLines.join('\n')
       };
     }
@@ -1146,21 +1210,56 @@ Kurallar:
       return picked;
     }
 
-    function retrieveRelevantPairs(persona, userText, limit = 6) {
+    function retrieveRelevantPairs(persona, userText, limit = 10) {
       const pairs = persona.rawPairs || [];
       if (!pairs.length) return [];
-      const tokens = userText.toLowerCase().replace(/[^a-zçğıöşü0-9\s]/gi, '').split(/\s+/).filter((w) => w.length >= 2);
-      if (!tokens.length) return pairs.slice(-limit);
-      const scored = pairs.map((p, idx) => {
-        const hay = (p.user + ' ' + p.friend).toLowerCase();
+      const tokens = [...new Set(
+        userText.toLowerCase()
+          .replace(/[^a-zçğıöşü0-9\s]/gi, '')
+          .split(/\s+/)
+          .filter((w) => w.length >= 2)
+      )];
+      if (!tokens.length) return pickDiversePairs(pairs.slice(-200), limit);
+
+      // Compute approximate document frequency for IDF weighting across FULL history
+      const df = {};
+      tokens.forEach((tok) => { df[tok] = 0; });
+      const N = pairs.length;
+      const loweredPairs = pairs.map((p) => (p.user + ' ' + p.friend).toLowerCase());
+      for (let i = 0; i < N; i++) {
+        const hay = loweredPairs[i];
+        for (let t = 0; t < tokens.length; t++) {
+          if (hay.includes(tokens[t])) df[tokens[t]]++;
+        }
+      }
+
+      const rawBigrams = [];
+      for (let t = 0; t < tokens.length - 1; t++) rawBigrams.push(tokens[t] + ' ' + tokens[t + 1]);
+
+      const scored = [];
+      for (let i = 0; i < N; i++) {
+        const hay = loweredPairs[i];
         let score = 0;
-        tokens.forEach((tok) => {
-          if (hay.includes(tok)) score += tok.length >= 4 ? 3 : 1;
-        });
-        return { p, score, idx };
-      });
-      const hits = scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.idx - a.idx).slice(0, limit).map((x) => x.p);
-      return hits.length ? hits : pairs.slice(-4);
+        for (let t = 0; t < tokens.length; t++) {
+          const tok = tokens[t];
+          if (hay.includes(tok)) {
+            const idf = Math.log(1 + (N / (1 + df[tok])));
+            score += idf * (tok.length >= 4 ? 1.4 : 0.7);
+          }
+        }
+        for (let b = 0; b < rawBigrams.length; b++) {
+          if (hay.includes(rawBigrams[b])) score += 3.5;
+        }
+        if (score > 0) {
+          // Small recency bonus for equally relevant pairs
+          score += (i / N) * 0.4;
+          scored.push({ p: pairs[i], score, idx: i });
+        }
+      }
+
+      scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
+      const hits = scored.slice(0, limit).map((x) => x.p);
+      return hits.length ? hits : pickDiversePairs(pairs.slice(-160), Math.min(6, limit));
     }
 
     // =========================================================================
@@ -1224,45 +1323,128 @@ Kurallar:
       }
     }
 
-    async function callGeminiAPI({ systemPrompt, contents, temperature, maxTokens }) {
+    async function callGeminiAPI({ systemPrompt, contents, temperature, maxTokens, retries = 2, disableThinking = false }) {
       const { apiKey, model } = state.settings;
       if (!apiKey || !apiKey.trim()) throw new Error('NO_API_KEY');
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
-      const body = {
-        contents,
-        generationConfig: {
-          temperature: temperature ?? state.settings.temperature,
-          maxOutputTokens: maxTokens ?? 300
-        },
-        safetySettings: [
-          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
-          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
-          { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
-          { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' }
-        ]
-      };
-      if (systemPrompt) {
-        body.system_instruction = { parts: [{ text: systemPrompt }] };
-      }
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
-      if (!text) throw new Error('EMPTY_RESPONSE');
-      return text;
+      let lastErr = null;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        const useNoThinking = disableThinking || (attempt > 0 && /2\.5.*flash/i.test(model));
+        const genConfig = {
+          temperature: temperature ?? state.settings.temperature,
+          maxOutputTokens: Math.max(maxTokens ?? 1024, attempt > 0 ? 1536 : 0)
+        };
+        if (useNoThinking && /2\.5/i.test(model)) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        const body = {
+          contents,
+          generationConfig: genConfig,
+          safetySettings: [
+            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' }
+          ]
+        };
+        if (systemPrompt) {
+          body.system_instruction = { parts: [{ text: systemPrompt }] };
+        }
+
+        try {
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const msg = data?.error?.message || `HTTP ${res.status}`;
+            // If thinkingConfig isn't supported by selected model, retry without it
+            if (res.status === 400 && /thinking/i.test(msg) && genConfig.thinkingConfig) {
+              disableThinking = false;
+              lastErr = new Error(msg);
+              continue;
+            }
+            // Retry on rate limit or server hiccup
+            if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+              lastErr = new Error(msg);
+              await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+              continue;
+            }
+            throw new Error(msg);
+          }
+
+          const cand = data?.candidates?.[0];
+          const parts = cand?.content?.parts || [];
+          // Filter out internal thinking parts so only the actual response is kept
+          const text = parts
+            .filter((p) => !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join('')
+            .trim();
+
+          if (text) return text;
+
+          const reason = cand?.finishReason || data?.promptFeedback?.blockReason || 'EMPTY_RESPONSE';
+          if (reason === 'SAFETY' || reason === 'PROHIBITED_CONTENT') {
+            throw new Error(`Güvenlik filtresi yanıtı engelledi (${reason}).`);
+          }
+          lastErr = new Error(`Boş yanıt (${reason})`);
+          if (attempt < retries) {
+            await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+            continue;
+          }
+        } catch (err) {
+          lastErr = err;
+          if (attempt < retries && !/NO_API_KEY|Güvenlik filtresi/i.test(err.message)) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+      }
+      throw lastErr || new Error('EMPTY_RESPONSE');
     }
 
-    async function generateDeepPersonaPrompt(friendName, rawPairs, stats, fallbackPrompt) {
-      const diverseSample = pickDiversePairs(rawPairs || [], 80);
-      const sampleText = diverseSample.map((p) => `U: ${p.user}\nF: ${p.friend}`).join('\n---\n');
-      if (!sampleText) return fallbackPrompt;
+    function chunkPairsByChars(pairs, maxChars = 42000, maxChunks = 16) {
+      if (!pairs.length) return [];
+      const lines = pairs.map((p) => `U: ${p.user}\nF: ${p.friend}`);
+      const totalChars = lines.reduce((sum, l) => sum + l.length + 5, 0);
+      const dynamicMaxChars = Math.max(maxChars, Math.ceil(totalChars / maxChunks));
+      const chunks = [];
+      let cur = [];
+      let curLen = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const l = lines[i];
+        if (cur.length && curLen + l.length > dynamicMaxChars) {
+          chunks.push(cur.join('\n---\n'));
+          cur = [];
+          curLen = 0;
+        }
+        cur.push(l);
+        curLen += l.length + 5;
+      }
+      if (cur.length) chunks.push(cur.join('\n---\n'));
+      return chunks;
+    }
+
+    async function generateDeepPersonaPrompt(friendName, rawPairs, stats, fallbackPrompt, onProgress) {
+      const pairs = rawPairs || [];
+      if (!pairs.length) return fallbackPrompt;
+
+      const chunks = chunkPairsByChars(pairs, 42000, 16);
+      const totalSteps = chunks.length + 1;
+      const report = (step, label) => {
+        if (typeof onProgress === 'function') {
+          onProgress(Math.round((step / totalSteps) * 100), label);
+        }
+      };
 
       const statsJson = stats ? JSON.stringify({
+        totalMsgsRead: stats.totalMsgs,
+        friendMsgsRead: stats.friendMsgs,
         avgWords: stats.avgWords,
         shortReplyPct: stats.shortPct,
         doubleTextPct: stats.doubleTextPct,
@@ -1270,40 +1452,77 @@ Kurallar:
         periodEndPct: stats.dotPct,
         questionPct: stats.questionPct,
         elongatedLettersPct: stats.elongatePct,
+        turkishDiacriticsPct: stats.trCharPct,
+        ellipsisPct: stats.ellipsisPct,
+        capsShoutPct: stats.capsPct,
+        medianReplySpeed: stats.medianReplyLabel,
         laughStyle: stats.laughStyle,
         activeTime: stats.activeTime,
         topEmojis: stats.topEmojis,
+        topShortReplies: stats.topShortReplies,
+        topStarters: stats.topStarters,
         slangAndFillers: stats.slangHits,
         topBigrams: stats.topBigrams
       }, null, 2) : '{}';
 
-      const metaPrompt = `Aşağıda "${friendName}" adlı kişinin Instagram DM geçmişinden çıkarılmış istatistiksel DNA raporu ve ${diverseSample.length} adet gerçek diyalog örneği var.
+      // Map Pass: Read EVERY chunk of the full chat history
+      const chunkNotes = [];
+      for (let i = 0; i < chunks.length; i++) {
+        report(i, `Tüm geçmiş okunuyor (${i + 1}/${chunks.length} parça)...`);
+        const mapPrompt = `Aşağıda "${friendName}" adlı kişinin Instagram DM geçmişinin ${i + 1}/${chunks.length}. bölümü var (U=Kullanıcı, F=${friendName}).
+Sadece F (${friendName}) hakkında SOMUT gözlemler çıkar:
+- Karakter/mizaç, duygu geçişleri (neşeli, bıkkın, kızgın, şefkatli, dalgacı)
+- Yazım hataları, harf düşürme/ekleme, birleşik yazma, kısaltmalar, Türkçe karakter & noktalama alışkanlığı
+- Tekrar eden ifadeler, hitap şekilleri, argo, gülme biçimleri, emoji kullanımı
+- Konuştuğu konular, ilgi alanları, ortak espriler/inside jokes, kullanıcıya karşı duruşu
+- Bu bölümdeki en karakteristik 5 birebir U->F diyalog örneği (kelimesi kelimesine kopyala!)
 
-Görevin: Bir dil modelinin "${friendName}" ile kullanıcı arasında HİÇBİR FARK ANLAŞILMAYACAK kadar birebir aynı yazması için doğrudan kullanılabilir, ultra detaylı ve keskin bir **System Prompt** hazırlamak.
+Kısa, yoğun ve madde madde yaz; uydurma yapma.
 
-Hazırlayacağın System Prompt şu başlıkları mutlaka net, somut kurallarla içermeli:
-1. **Kimlik & Temel Duruş:** Bu kişinin mizacı, sıcak/soğuk/sarkastik/umursamaz dengesi, kullanıcıyla ilişki dinamiği.
-2. **Yazım Kuralları & Kusurları:** Küçük/büyük harf, noktalama eksikliği, kısaltmalar, yazım hataları, harf uzatma alışkanlığı.
-3. **Mesaj Ritmi & Uzunluk:** Kısa/uzun cevap dengesi, double-texting (alt alta kısa cümleler), konu değiştirme veya kestirip atma tarzı.
-4. **Gülme & Tepki Stili:** Şaşırma, dalga geçme, gülme (random/jsjs/emoji vb.), sinirlenme, onaylama tepkileri.
-5. **Kelime & Argo Sözlüğü:** Sık kullandığı dolgu kelimeleri, hitap şekilleri, ikili kalıplar, emoji dozajı.
-6. **Kesin Yasaklar:** "Asla asistan gibi konuşma", "yapay kibarlık yapma", "her cümleye soru ekleme" gibi ele verecek tüm AI refleksleri.
-7. **Gerçek Üslup Örnekleri:** En karakteristik 10-12 kısa diyalog çifti.
+Bölüm ${i + 1}/${chunks.length}:
+${chunks[i]}`;
 
-Sadece doğrudan kopyalanıp kullanılabilecek hazır System Prompt metnini döndür; açıklama veya giriş/çıkış cümlesi ekleme.
+        const note = await callGeminiAPI({
+          systemPrompt: 'Sen dikkatli bir adli sosyodilbilim analistisin. Sadece verilen gerçek mesajlardan birebir gözlem çıkarırsın.',
+          contents: [{ role: 'user', parts: [{ text: mapPrompt }] }],
+          temperature: 0.25,
+          maxTokens: 1600,
+          disableThinking: true
+        });
+        chunkNotes.push(`### Bölüm ${i + 1}/${chunks.length} Bulguları\n${note}`);
+      }
 
-İstatistiksel DNA:
+      // Reduce Pass: Synthesize ALL chunk notes + 100% full-history DNA into one master System Prompt
+      report(chunks.length, `Tüm analiz birleştiriliyor (master karakter)...`);
+      const reducePrompt = `Aşağıda "${friendName}" adlı kişinin TÜM (${stats?.totalMsgs || pairs.length} mesajlık, ${chunks.length} bölüm) Instagram DM geçmişinden çıkarılmış eksiksiz istatistiksel DNA ve bölüm bölüm gözlem notları var.
+
+Görevin: Bir dil modelinin "${friendName}" ile gerçek kişi arasında HİÇBİR FARK ANLAŞILMAYACAK kadar birebir aynı yazması, düşünmesi, şaka yapması ve tepki vermesi için doğrudan kullanılabilir, ULTRA DETAYLI ve keskin bir **System Prompt** hazırlamak.
+
+Hazırlayacağın System Prompt şu bölümleri net ve somut kurallarla içermeli:
+1. **Kimlik, Kişilik & Duygu Dünyası:** Mizacı, sıcak/soğuk/sarkastik/umursamaz dengesi, kırıldığında, heyecanlandığında, şaka yaparken, sıkıldığında nasıl davrandığı.
+2. **İlişki Dinamiği & Hafıza:** Kullanıcıyla nasıl konuştuğu, hitap şekilleri, ortak espriler/inside jokes, sık bahsettiği gerçek konular/ilgi alanları.
+3. **Birebir Yazım DNA'sı & Kusurlar:** Küçük/büyük harf, Türkçe karakter oranı, noktalama eksikliği, kısaltmalar, tipik yazım hataları/harf düşürmeleri, harf uzatma alışkanlığı.
+4. **Mesaj Ritmi & Double-Text:** Ortalama uzunluk, tek kelimelik kestirme tepkiler, arka arkaya kısa satırlar halinde yazma (satır atlayarak), yanıt hızı/vibe.
+5. **Kelime, Argo, Gülme & Emoji Sözlüğü:** Sık kullandığı dolgu kelimeleri, başlatıcılar, kısa tepkiler, ikili kalıplar, gülme biçimi ve emoji dozajı.
+6. **Kesin Yasaklar (Anti-AI Kuralları):** Yapay zeka izi bırakacak tüm davranışlar ("Elbette", liste yapma, aşırı açıklayıcı olma, her mesaja soruyla bitirme, düzgün edebiyat paragrafları vb.).
+7. **Farklı Ruh Hallerinden Gerçek Örnek Diyaloglar:** Bölüm notlarındaki en karakteristik 14-18 birebir U->F örneği (günlük sohbet, şaka, kısa tepki, kızma/şaşırma, destek).
+
+Sadece doğrudan kopyalanıp kullanılabilecek hazır System Prompt metnini döndür; giriş/çıkış açıklaması ekleme.
+
+İstatistiksel DNA (TÜM geçmişin %100'ü):
 ${statsJson}
 
-Gerçek Diyalog Örnekleri:
-${sampleText}`;
+Tüm Bölümlerin Gözlem Notları:
+${chunkNotes.join('\n\n')}`;
 
-      return await callGeminiAPI({
-        systemPrompt: 'Sen sosyodilbilim ve konuşma tarzı klonlama konusunda uzman kıdemli bir profil analistisin. Çok keskin, somut ve gözleme dayalı sistem talimatları üretirsin.',
-        contents: [{ role: 'user', parts: [{ text: metaPrompt }] }],
-        temperature: 0.45,
-        maxTokens: 2048
+      const master = await callGeminiAPI({
+        systemPrompt: 'Sen dünyanın en iyi karakter ve konuşma tarzı klonlama uzmanısın. Verilen tüm veriyi birleştirip birebir gerçek insan hissiyatı veren keskin, ayrıntılı ve çelişkisiz bir System Prompt üretirsin.',
+        contents: [{ role: 'user', parts: [{ text: reducePrompt }] }],
+        temperature: 0.38,
+        maxTokens: 4096
       });
+      report(totalSteps, 'Tamamlandı!');
+      return master;
     }
 
     function buildReplyModeRule() {
@@ -1619,10 +1838,14 @@ ${sampleText}`;
       const box = $('messages-container');
       if (!box) return;
       const run = () => {
+        const anchor = $('scroll-anchor');
         if (smooth && typeof box.scrollTo === 'function') {
           box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
         } else {
-          box.scrollTop = box.scrollHeight;
+          box.scrollTop = box.scrollHeight + 9999;
+          if (anchor && typeof anchor.scrollIntoView === 'function') {
+            try { anchor.scrollIntoView({ block: 'end', behavior: 'instant' }); } catch { anchor.scrollIntoView(false); }
+          }
         }
         updateScrollBottomBtn(false);
       };
@@ -1631,7 +1854,8 @@ ${sampleText}`;
         run();
         requestAnimationFrame(run);
       });
-      setTimeout(run, 80);
+      setTimeout(run, 60);
+      setTimeout(run, 180);
     }
 
     function renderActiveChat(options = {}) {
@@ -1672,7 +1896,9 @@ ${sampleText}`;
         row.className = `flex ${isUser ? 'justify-end' : 'justify-start'}${shouldAnim ? ' animate-fade-up' : ''}`;
         const bubbleClass = isUser
           ? 'gradient-brand text-white rounded-2xl rounded-br-sm'
-          : 'bg-elevated border border-white/[0.07] text-zinc-100 rounded-2xl rounded-bl-sm';
+          : (m.isError
+            ? 'bg-rose-500/15 border border-rose-500/35 text-rose-200 rounded-2xl rounded-bl-sm'
+            : 'bg-elevated border border-white/[0.07] text-zinc-100 rounded-2xl rounded-bl-sm');
         row.innerHTML = `
           <div class="max-w-[82%] sm:max-w-[70%] px-3.5 py-2.5 shadow-sm ${bubbleClass}">
             <p class="text-[14px] leading-snug whitespace-pre-wrap break-words selectable-text">${escapeHtml(m.text)}</p>
@@ -1684,7 +1910,7 @@ ${sampleText}`;
 
       if (state.isGenerating) {
         const typing = document.createElement('div');
-        typing.className = 'flex justify-start animate-fade-up';
+        typing.className = 'flex justify-start';
         typing.innerHTML = `
           <div class="bg-elevated border border-white/[0.07] rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-1.5">
             <span class="w-1.5 h-1.5 rounded-full bg-zinc-400 typing-dot"></span>
@@ -1694,6 +1920,12 @@ ${sampleText}`;
         `;
         box.appendChild(typing);
       }
+
+      // Bottom anchor sentinel for reliable scrolling on Android/iOS/Desktop
+      const anchor = document.createElement('div');
+      anchor.id = 'scroll-anchor';
+      anchor.className = 'h-px w-full shrink-0';
+      box.appendChild(anchor);
 
       const chipsWrap = $('quick-chips');
       if ((p.chatHistory || []).length <= 2) {
@@ -1743,45 +1975,54 @@ ${sampleText}`;
 
       p.chatHistory = p.chatHistory || [];
       p.chatHistory.push({ id: 'u-' + Date.now(), role: 'user', text, ts: Date.now() });
-      await dbPutPersona(p);
 
+      // Optimistic render IMMEDIATELY before IndexedDB write so bubble appears & scrolls right away
       state.isGenerating = true;
       chatAutoStick = true;
       renderActiveChat({ forceScroll: true, animateLast: true });
       renderPersonaList();
+      dbPutPersona(p).catch(() => {});
 
       try {
         let replyText = '';
         if (!state.settings.apiKey || !state.settings.apiKey.trim()) {
-          await new Promise((r) => setTimeout(r, 650));
+          await new Promise((r) => setTimeout(r, 600));
           replyText = smartDemoReply(p, text);
         } else {
-          const relevant = retrieveRelevantPairs(p, text, 6);
+          const relevant = retrieveRelevantPairs(p, text, 10);
           const ragBlock = relevant.length
-            ? `\n\nŞu anki mesaja benzer geçmiş gerçek diyaloglar (hafızan):\n` + relevant.map((pair) => `Kullanıcı: ${pair.user}\nSen: ${pair.friend}`).join('\n---\n')
+            ? `\n\nŞu anki mesaja en yakın geçmiş gerçek diyaloglar (TÜM sohbet hafızan — üslup ve bağlam için):\n` + relevant.map((pair) => `Kullanıcı: ${pair.user}\nSen: ${pair.friend}`).join('\n---\n')
             : '';
 
           const fullSystem = (p.systemPrompt || '') + buildReplyModeRule() + ragBlock;
-          const recentHistory = p.chatHistory.slice(-16).map((m) => ({
-            role: m.role === 'user' ? 'user' : 'model',
-            parts: [{ text: m.text }]
-          }));
+          const recentHistory = p.chatHistory
+            .filter((m) => !m.isError)
+            .slice(-20)
+            .map((m) => ({
+              role: m.role === 'user' ? 'user' : 'model',
+              parts: [{ text: m.text }]
+            }));
 
           replyText = await callGeminiAPI({
             systemPrompt: fullSystem,
             contents: recentHistory,
             temperature: state.settings.temperature,
-            maxTokens: state.settings.replyMode === 'short' ? 140 : 400
+            maxTokens: state.settings.replyMode === 'short' ? 1024 : 1536,
+            retries: 2,
+            disableThinking: state.settings.replyMode === 'short'
           });
         }
 
         p.chatHistory.push({ id: 'm-' + Date.now(), role: 'model', text: replyText, ts: Date.now() });
         await dbPutPersona(p);
       } catch (err) {
-        showToast(state.settings.lang === 'tr' ? `API Hatası: ${err.message}` : `API Error: ${err.message}`, 'error');
+        const errMsg = state.settings.lang === 'tr' ? `Yanıt alınamadı (${err.message})` : `Reply failed (${err.message})`;
+        showToast(errMsg, 'error');
+        p.chatHistory.push({ id: 'e-' + Date.now(), role: 'model', isError: true, text: `⚠️ ${errMsg}`, ts: Date.now() });
+        dbPutPersona(p).catch(() => {});
       } finally {
         state.isGenerating = false;
-        renderActiveChat({ forceScroll: false, animateLast: true });
+        renderActiveChat({ forceScroll: true, animateLast: true });
         renderPersonaList();
       }
     }
@@ -2210,25 +2451,38 @@ ${sampleText}`;
 
       $('select-friend').addEventListener('change', updateNewDraftAnalysis);
 
-      // Deep AI Analysis in New Persona modal
+      // Full-History Deep AI Analysis in New Persona modal
       $('btn-ai-analyze').addEventListener('click', async () => {
         if (!state.settings.apiKey) return;
         const btn = $('btn-ai-analyze');
+        const pWrap = $('ai-progress-new');
+        const pText = $('ai-progress-new-text');
+        const pPct = $('ai-progress-new-pct');
+        const pBar = $('ai-progress-new-bar');
         btn.disabled = true;
-        showToast(state.settings.lang === 'tr' ? 'Gemini derin kişilik analizi yapıyor...' : 'Running deep analysis with Gemini...');
+        pWrap.classList.remove('hidden');
+        pBar.style.width = '3%';
+        pPct.textContent = '0%';
+        pText.textContent = state.settings.lang === 'tr' ? 'Tüm geçmiş hazırlanıyor...' : 'Preparing full history...';
         try {
           const deep = await generateDeepPersonaPrompt(
             state.newDraft.friendName,
             state.newDraft.rawPairs,
             state.newDraft.stats,
-            $('new-system-prompt').value
+            $('new-system-prompt').value,
+            (pct, label) => {
+              pBar.style.width = `${pct}%`;
+              pPct.textContent = `${pct}%`;
+              pText.textContent = label;
+            }
           );
           $('new-system-prompt').value = deep;
-          showToast(state.settings.lang === 'tr' ? 'Detaylı karakter kartı hazır!' : 'Detailed persona card ready!', 'success');
+          showToast(state.settings.lang === 'tr' ? 'Tüm geçmiş okundu ve karakter kartı hazırlandı!' : 'Full history analyzed!', 'success');
         } catch (err) {
           showToast(err.message, 'error');
         } finally {
           btn.disabled = false;
+          setTimeout(() => pWrap.classList.add('hidden'), 1200);
         }
       });
 
@@ -2277,13 +2531,35 @@ ${sampleText}`;
       $('btn-prof-ai-refine').addEventListener('click', async () => {
         const p = getActivePersona();
         if (!p || !state.settings.apiKey) return;
-        showToast(state.settings.lang === 'tr' ? 'Gemini derin analizle yeniliyor...' : 'Refining with Gemini...');
+        const btn = $('btn-prof-ai-refine');
+        const pWrap = $('ai-progress-prof');
+        const pText = $('ai-progress-prof-text');
+        const pPct = $('ai-progress-prof-pct');
+        const pBar = $('ai-progress-prof-bar');
+        btn.disabled = true;
+        pWrap.classList.remove('hidden');
+        pBar.style.width = '3%';
+        pPct.textContent = '0%';
+        pText.textContent = state.settings.lang === 'tr' ? 'Tüm geçmiş yeniden okunuyor...' : 'Re-reading full history...';
         try {
-          const deep = await generateDeepPersonaPrompt(p.name, p.rawPairs, p.stats, $('prof-prompt').value);
+          const deep = await generateDeepPersonaPrompt(
+            p.name,
+            p.rawPairs,
+            p.stats,
+            $('prof-prompt').value,
+            (pct, label) => {
+              pBar.style.width = `${pct}%`;
+              pPct.textContent = `${pct}%`;
+              pText.textContent = label;
+            }
+          );
           $('prof-prompt').value = deep;
-          showToast(state.settings.lang === 'tr' ? 'Güncellendi!' : 'Updated!', 'success');
+          showToast(state.settings.lang === 'tr' ? 'Tüm geçmişle güncellendi!' : 'Updated from full history!', 'success');
         } catch (err) {
           showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          setTimeout(() => pWrap.classList.add('hidden'), 1200);
         }
       });
 
@@ -2347,6 +2623,14 @@ ${sampleText}`;
         chatAutoStick = isChatNearBottom(120);
         updateScrollBottomBtn(false);
       }, { passive: true });
+      if (typeof MutationObserver !== 'undefined') {
+        const mo = new MutationObserver(() => {
+          if (chatAutoStick && $('active-chat') && !$('active-chat').classList.contains('hidden')) {
+            msgBox.scrollTop = msgBox.scrollHeight + 9999;
+          }
+        });
+        mo.observe(msgBox, { childList: true });
+      }
 
       $('btn-scroll-bottom').addEventListener('click', () => {
         chatAutoStick = true;
