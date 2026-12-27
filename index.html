@@ -1,0 +1,2177 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0A0B0F" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="EchoDM" />
+  <meta name="description" content="EchoDM — Turn exported Instagram DM JSON files into local, private AI personas powered by Gemini API." />
+  <title>EchoDM — Private AI Persona Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] },
+          colors: {
+            bg: '#0A0B0F',
+            surface: '#12141C',
+            elevated: '#1A1D28',
+            borderSubtle: 'rgba(255,255,255,0.08)',
+            accent: '#8B5CF6',
+            accentPink: '#EC4899',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Global UI selection & drag lock (app-like feel) */
+    *, *::before, *::after {
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #0A0B0F;
+      color: #F3F4F6;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      -ms-user-select: none;
+    }
+    button, a, label, header, footer, aside, h1, h2, h3, h4, svg, img, .no-select {
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-user-drag: none;
+      user-drag: none;
+    }
+    img, svg { pointer-events: auto; }
+    button svg, button img, label svg, a svg { pointer-events: none; }
+    /* Allow text selection only where users intentionally edit or copy messages */
+    input, textarea, select, .selectable-text {
+      user-select: text;
+      -webkit-user-select: text;
+      -moz-user-select: text;
+      -webkit-touch-callout: default;
+    }
+
+    .safe-top { padding-top: max(env(safe-area-inset-top), 0px); }
+    .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 10px); }
+    .app-height { height: 100vh; height: 100dvh; }
+    .gradient-brand {
+      background: linear-gradient(135deg, #8B5CF6 0%, #D946EF 50%, #EC4899 100%);
+    }
+    .glass {
+      background: rgba(18, 20, 28, 0.86);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+    .chat-scroll::-webkit-scrollbar { width: 4px; }
+    .chat-scroll::-webkit-scrollbar-track { background: transparent; }
+    .chat-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 999px; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up { animation: fadeUp 0.2s ease-out forwards; }
+    @keyframes pulseDot {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-4px); opacity: 1; }
+    }
+    .typing-dot:nth-child(1) { animation: pulseDot 1.3s infinite 0s; }
+    .typing-dot:nth-child(2) { animation: pulseDot 1.3s infinite 0.16s; }
+    .typing-dot:nth-child(3) { animation: pulseDot 1.3s infinite 0.32s; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .animate-spin-fast { animation: spin 0.7s linear infinite; }
+    .modal-backdrop {
+      background: rgba(4, 5, 8, 0.78);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+  </style>
+</head>
+<body class="overflow-hidden">
+  <div id="app" class="app-height w-full flex flex-col md:flex-row bg-bg overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR (Chats List / Desktop Pane) -->
+    <aside id="sidebar" class="w-full md:w-[340px] lg:w-[370px] h-full flex flex-col bg-surface border-r border-white/[0.07] shrink-0 z-10">
+      <header class="safe-top px-4 pt-3 pb-3 flex items-center justify-between border-b border-white/[0.06] shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl gradient-brand flex items-center justify-center shadow-lg shadow-purple-500/20">
+            <i data-lucide="message-circle-code" class="w-5 h-5 text-white"></i>
+          </div>
+          <div>
+            <h1 class="text-base font-bold tracking-tight leading-none text-white flex items-center gap-1.5">
+              EchoDM
+              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-white/[0.08] text-purple-300">LOCAL</span>
+            </h1>
+            <p id="lbl-subtitle" class="text-[11px] text-zinc-400 mt-0.5 leading-none">Kişisel DM AI Stüdyosu</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-open-settings" type="button" class="w-9 h-9 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-zinc-300 transition active:scale-95" title="Ayarlar">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+          </button>
+          <button id="btn-open-new" type="button" class="h-9 px-3 rounded-xl gradient-brand text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-pink-500/20 hover:opacity-95 transition active:scale-95">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span id="lbl-new-btn">Ekle</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- API Key Status Banner -->
+      <div id="api-banner" class="mx-3 mt-3 px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-between gap-2 shrink-0 hidden">
+        <div class="flex items-center gap-2 min-w-0">
+          <i data-lucide="key-round" class="w-4 h-4 text-amber-400 shrink-0"></i>
+          <p id="lbl-api-warn" class="text-[11px] text-amber-200 truncate">API anahtarı olmadan demo modunda çalışır.</p>
+        </div>
+        <button id="btn-banner-settings" type="button" class="text-[11px] font-semibold text-amber-300 hover:text-amber-100 whitespace-nowrap underline underline-offset-2">Ekle</button>
+      </div>
+
+      <!-- Search -->
+      <div class="px-3 pt-3 pb-2 shrink-0">
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input id="search-input" type="text" placeholder="Kişi ara..." class="w-full bg-elevated/90 border border-white/[0.06] rounded-xl pl-9 pr-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-purple-500/60 transition" />
+        </div>
+      </div>
+
+      <!-- Personas List -->
+      <div id="persona-list" class="flex-1 overflow-y-auto chat-scroll px-2 pb-4 space-y-1"></div>
+
+      <!-- Bottom Quick Footer -->
+      <footer class="safe-bottom px-3 py-2.5 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-500 shrink-0 bg-surface">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="lbl-local-status">IndexedDB · Yerel</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-export-backup" type="button" class="hover:text-zinc-200 transition flex items-center gap-1" title="Yedek İndir">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            <span id="lbl-backup">Yedek</span>
+          </button>
+          <label class="hover:text-zinc-200 transition flex items-center gap-1 cursor-pointer" title="Yedek Yükle">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span id="lbl-restore">Yükle</span>
+            <input id="input-import-backup" type="file" accept=".json" class="hidden" />
+          </label>
+        </div>
+      </footer>
+    </aside>
+
+    <!-- RIGHT MAIN PANE (Chat Room / Empty State) -->
+    <main id="chat-pane" class="hidden md:flex flex-1 h-full flex-col bg-bg relative min-w-0">
+
+      <!-- Empty State -->
+      <div id="empty-state" class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+        <div class="w-16 h-16 rounded-2xl gradient-brand flex items-center justify-center shadow-xl shadow-purple-500/20 mb-4">
+          <i data-lucide="sparkles" class="w-8 h-8 text-white"></i>
+        </div>
+        <h2 class="text-xl font-bold text-white mb-1.5" id="lbl-empty-title">Bir kişi seç veya JSON yükle</h2>
+        <p class="text-sm text-zinc-400 max-w-sm leading-relaxed mb-5" id="lbl-empty-desc">
+          Instagram'dan indirdiğin mesaj JSON dosyalarını doğrudan tarayıcında analiz et. Verilerin hiçbir sunucuya yüklenmez, yalnızca bu cihazda saklanır.
+        </p>
+        <div class="flex flex-wrap items-center justify-center gap-2.5">
+          <button id="btn-empty-new" type="button" class="px-4 py-2.5 rounded-xl gradient-brand text-white text-sm font-semibold flex items-center gap-2 shadow-lg shadow-pink-500/20 active:scale-95 transition">
+            <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+            <span id="lbl-empty-cta">Instagram JSON Yükle</span>
+          </button>
+          <button id="btn-empty-settings" type="button" class="px-4 py-2.5 rounded-xl bg-elevated hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 text-sm font-medium flex items-center gap-2 active:scale-95 transition">
+            <i data-lucide="key-round" class="w-4 h-4"></i>
+            <span id="lbl-empty-api">Gemini API Ayarları</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Chat Container -->
+      <div id="active-chat" class="hidden flex-col h-full w-full">
+        <header class="safe-top glass px-3 py-2.5 border-b border-white/[0.07] flex items-center justify-between gap-2 shrink-0 z-10">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="btn-back-mobile" type="button" class="md:hidden w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center text-zinc-200 active:scale-95 shrink-0">
+              <i data-lucide="chevron-left" class="w-5 h-5"></i>
+            </button>
+            <div id="chat-avatar" class="w-10 h-10 rounded-full flex items-center justify-center text-lg font-bold text-white shrink-0 shadow-inner no-select"></div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <h2 id="chat-name" class="text-sm font-bold text-white truncate"></h2>
+                <span id="chat-badge" class="hidden text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 no-select">DEMO</span>
+              </div>
+              <p id="chat-status" class="text-[11px] text-emerald-400 leading-tight truncate no-select"></p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button id="btn-open-profile" type="button" class="w-9 h-9 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 transition active:scale-95" title="Karakter Kartı & Prompt">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+            </button>
+            <button id="btn-clear-chat" type="button" class="w-9 h-9 rounded-xl hover:bg-white/[0.08] flex items-center justify-center text-zinc-300 transition active:scale-95" title="Sohbeti Temizle">
+              <i data-lucide="eraser" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </header>
+
+        <!-- Messages Feed -->
+        <div id="messages-container" class="flex-1 overflow-y-auto chat-scroll px-3 sm:px-5 py-4 space-y-2.5"></div>
+
+        <!-- Quick Starter Chips -->
+        <div id="quick-chips" class="px-3 pb-2 flex gap-2 overflow-x-auto no-scrollbar shrink-0 max-w-4xl w-full mx-auto"></div>
+
+        <!-- Composer -->
+        <footer class="safe-bottom px-3 pt-2 pb-2.5 glass border-t border-white/[0.07] shrink-0">
+          <form id="chat-form" class="flex items-end gap-2 max-w-4xl mx-auto">
+            <div class="flex-1 bg-elevated border border-white/[0.08] rounded-2xl px-3.5 py-2 flex items-end gap-2 focus-within:border-purple-500/60 transition">
+              <textarea id="chat-input" rows="1" placeholder="Mesaj yaz..." class="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-500 resize-none focus:outline-none max-h-28 leading-snug"></textarea>
+            </div>
+            <button id="btn-send" type="submit" class="w-10 h-10 rounded-full gradient-brand text-white flex items-center justify-center shrink-0 shadow-lg shadow-pink-500/20 hover:opacity-95 active:scale-95 transition disabled:opacity-40 disabled:cursor-not-allowed">
+              <i data-lucide="arrow-up" class="w-5 h-5"></i>
+            </button>
+          </form>
+        </footer>
+      </div>
+    </main>
+
+    <!-- MODAL: NEW PERSONA / JSON IMPORT -->
+    <div id="modal-new" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center modal-backdrop p-0 sm:p-4">
+      <div class="w-full sm:max-w-lg max-h-[92dvh] bg-surface border border-white/[0.09] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-fade-up">
+        <div class="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <i data-lucide="user-plus" class="w-5 h-5 text-purple-400"></i>
+            <h3 id="lbl-modal-new-title" class="text-base font-bold text-white">Yeni Kişi Oluştur</h3>
+          </div>
+          <button data-close="modal-new" type="button" class="w-8 h-8 rounded-full bg-white/[0.06] flex items-center justify-center text-zinc-300 hover:bg-white/[0.12] active:scale-95 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="p-5 overflow-y-auto chat-scroll space-y-4">
+          <!-- File Dropzone -->
+          <div id="dropzone" class="border-2 border-dashed border-white/[0.15] hover:border-purple-500/70 rounded-2xl p-5 text-center transition cursor-pointer bg-elevated/40 no-select active:scale-[0.99]">
+            <input id="ig-file-input" type="file" accept=".json,application/json" multiple class="hidden" />
+            <div class="w-11 h-11 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center mx-auto mb-2.5">
+              <i data-lucide="file-json" class="w-6 h-6"></i>
+            </div>
+            <p id="lbl-drop-title" class="text-sm font-semibold text-white">Instagram message_1.json dosyasını seç</p>
+            <p id="lbl-drop-sub" class="text-xs text-zinc-400 mt-1">Uzun sohbetlerde message_2.json vb. birden fazla dosya seçebilirsin.</p>
+          </div>
+
+          <!-- Parsed Info Section -->
+          <div id="parse-result" class="hidden space-y-3.5">
+            <div class="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3 flex items-center gap-2.5">
+              <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+              <div class="text-xs text-emerald-200 min-w-0">
+                <span id="parse-summary" class="font-semibold"></span>
+              </div>
+            </div>
+
+            <div>
+              <label id="lbl-pick-friend" class="block text-xs font-semibold text-zinc-300 mb-1.5">Hangi kişi taklit edilecek?</label>
+              <select id="select-friend" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"></select>
+            </div>
+
+            <!-- Deep DNA Stats Grid -->
+            <div id="stats-grid" class="grid grid-cols-3 gap-2"></div>
+            <div id="dna-badges" class="flex flex-wrap gap-1.5"></div>
+          </div>
+
+          <!-- Name & Avatar Preview -->
+          <div class="space-y-3">
+            <div class="flex items-end gap-3">
+              <div class="shrink-0">
+                <label id="lbl-emoji-pick" class="block text-xs font-semibold text-zinc-300 mb-1.5">Avatar</label>
+                <button id="btn-toggle-emoji-new" type="button" class="w-12 h-11 rounded-2xl flex items-center justify-center text-2xl shadow-lg active:scale-95 transition ring-2 ring-white/15 hover:ring-purple-400/60" title="Emoji Seç">
+                  <span id="new-emoji-display">😎</span>
+                </button>
+              </div>
+              <div class="flex-1 min-w-0">
+                <label id="lbl-display-name" class="block text-xs font-semibold text-zinc-300 mb-1.5">Uygulamada Görünen İsim</label>
+                <input id="new-name" type="text" placeholder="Örn: Mert" class="w-full h-11 bg-elevated border border-white/[0.1] rounded-xl px-3 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500" />
+              </div>
+            </div>
+
+            <!-- Color Picker Row -->
+            <div class="flex items-center justify-between gap-2 bg-elevated/50 border border-white/[0.06] rounded-xl px-3 py-2">
+              <span class="text-[11px] font-medium text-zinc-400" id="lbl-avatar-color">Renk</span>
+              <div id="color-picker" class="flex items-center gap-2"></div>
+            </div>
+          </div>
+
+          <!-- Inline Rich Emoji Picker -->
+          <div id="emoji-picker-panel-new" class="hidden bg-elevated border border-white/[0.1] rounded-2xl p-3 space-y-2.5 animate-fade-up">
+            <div class="flex items-center gap-1 overflow-x-auto no-scrollbar" id="emoji-tabs-new"></div>
+            <div class="grid grid-cols-7 gap-1.5 max-h-40 overflow-y-auto chat-scroll" id="emoji-grid-new"></div>
+            <div class="flex items-center gap-2 pt-2 border-t border-white/[0.07]">
+              <span class="text-[11px] text-zinc-400" id="lbl-custom-emoji">Özel:</span>
+              <input id="new-emoji-custom" type="text" maxlength="2" placeholder="✨" class="w-12 text-center bg-bg border border-white/[0.1] rounded-lg py-1 text-base focus:outline-none focus:border-purple-500" />
+            </div>
+          </div>
+
+          <!-- System Prompt -->
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label id="lbl-extra-prompt" class="text-xs font-semibold text-zinc-300">Karakter Kartı (System Prompt)</label>
+              <button id="btn-ai-analyze" type="button" class="hidden text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-200 hover:bg-purple-500/30 flex items-center gap-1 active:scale-95 transition">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span id="lbl-ai-analyze">Gemini Derin Analiz</span>
+              </button>
+            </div>
+            <textarea id="new-system-prompt" rows="6" placeholder="JSON yüklediğinde burası otomatik ve detaylı olarak oluşturulur. Dilersen düzenleyebilir veya kendin yazabilirsin..." class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-purple-500 leading-relaxed"></textarea>
+          </div>
+        </div>
+
+        <div class="safe-bottom px-5 py-3.5 border-t border-white/[0.07] flex items-center justify-end gap-2 bg-surface shrink-0">
+          <button data-close="modal-new" type="button" class="px-4 py-2.5 rounded-xl bg-white/[0.06] text-sm font-medium text-zinc-300 hover:bg-white/[0.1] active:scale-95 transition">İptal</button>
+          <button id="btn-save-persona" type="button" class="px-5 py-2.5 rounded-xl gradient-brand text-sm font-semibold text-white shadow-lg shadow-pink-500/20 active:scale-95 transition">Kişiyi Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: PROFILE & PROMPT EDITOR -->
+    <div id="modal-profile" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center modal-backdrop p-0 sm:p-4">
+      <div class="w-full sm:max-w-lg max-h-[92dvh] bg-surface border border-white/[0.09] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-fade-up">
+        <div class="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between shrink-0">
+          <h3 id="lbl-profile-title" class="text-base font-bold text-white flex items-center gap-2">
+            <i data-lucide="id-card" class="w-5 h-5 text-purple-400"></i>
+            <span>Karakter Kartı</span>
+          </h3>
+          <button data-close="modal-profile" type="button" class="w-8 h-8 rounded-full bg-white/[0.06] flex items-center justify-center text-zinc-300 hover:bg-white/[0.12] active:scale-95 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="p-5 overflow-y-auto chat-scroll space-y-4">
+          <div class="flex items-center gap-3">
+            <button id="btn-toggle-emoji-prof" type="button" class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0 shadow-lg ring-2 ring-white/15 active:scale-95 transition" title="Emoji Değiştir">
+              <span id="prof-emoji-display">💬</span>
+            </button>
+            <div class="flex-1 min-w-0">
+              <input id="prof-name" type="text" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-purple-500" />
+            </div>
+          </div>
+
+          <div id="emoji-picker-panel-prof" class="hidden bg-elevated border border-white/[0.1] rounded-2xl p-3 space-y-2.5 animate-fade-up">
+            <div class="flex items-center gap-1 overflow-x-auto no-scrollbar" id="emoji-tabs-prof"></div>
+            <div class="grid grid-cols-7 gap-1.5 max-h-36 overflow-y-auto chat-scroll" id="emoji-grid-prof"></div>
+          </div>
+
+          <div id="prof-stats" class="grid grid-cols-3 gap-2"></div>
+          <div id="prof-dna-badges" class="flex flex-wrap gap-1.5"></div>
+
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label id="lbl-prof-prompt" class="text-xs font-semibold text-zinc-300">Sistem Talimatı (Persona Prompt)</label>
+              <button id="btn-prof-ai-refine" type="button" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-purple-500/20 border border-purple-500/30 text-purple-200 hover:bg-purple-500/30 flex items-center gap-1 active:scale-95 transition">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span id="lbl-prof-refine">Gemini ile Yenile</span>
+              </button>
+            </div>
+            <textarea id="prof-prompt" rows="9" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-xs text-zinc-200 focus:outline-none focus:border-purple-500 leading-relaxed"></textarea>
+          </div>
+
+          <div class="pt-2 border-t border-white/[0.06]">
+            <button id="btn-delete-persona" type="button" class="w-full py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.99]">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+              <span id="lbl-del-persona">Bu Kişiyi Sil</span>
+            </button>
+          </div>
+        </div>
+        <div class="safe-bottom px-5 py-3.5 border-t border-white/[0.07] flex items-center justify-end gap-2 bg-surface shrink-0">
+          <button data-close="modal-profile" type="button" class="px-4 py-2.5 rounded-xl bg-white/[0.06] text-sm font-medium text-zinc-300 active:scale-95 transition">Kapat</button>
+          <button id="btn-update-persona" type="button" class="px-5 py-2.5 rounded-xl gradient-brand text-sm font-semibold text-white active:scale-95 transition">Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: SETTINGS -->
+    <div id="modal-settings" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center modal-backdrop p-0 sm:p-4">
+      <div class="w-full sm:max-w-md max-h-[92dvh] bg-surface border border-white/[0.09] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl animate-fade-up">
+        <div class="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between shrink-0">
+          <h3 id="lbl-settings-title" class="text-base font-bold text-white flex items-center gap-2">
+            <i data-lucide="settings" class="w-5 h-5 text-purple-400"></i>
+            <span>Ayarlar</span>
+          </h3>
+          <button data-close="modal-settings" type="button" class="w-8 h-8 rounded-full bg-white/[0.06] flex items-center justify-center text-zinc-300 hover:bg-white/[0.12] active:scale-95 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="p-5 overflow-y-auto chat-scroll space-y-4">
+          <!-- Language Toggle -->
+          <div class="flex items-center justify-between bg-elevated/60 border border-white/[0.07] rounded-xl px-3.5 py-2.5">
+            <span id="lbl-lang" class="text-xs font-semibold text-zinc-300">Arayüz Dili</span>
+            <div class="flex bg-bg rounded-lg p-0.5 border border-white/[0.06]">
+              <button data-lang="tr" type="button" class="lang-btn px-2.5 py-1 rounded-md text-xs font-semibold transition">TR</button>
+              <button data-lang="en" type="button" class="lang-btn px-2.5 py-1 rounded-md text-xs font-semibold transition">EN</button>
+            </div>
+          </div>
+
+          <!-- Gemini API Key -->
+          <div>
+            <label class="block text-xs font-semibold text-zinc-300 mb-1.5">Gemini API Key</label>
+            <div class="relative">
+              <input id="set-api-key" type="password" placeholder="AIzaSy..." class="w-full bg-elevated border border-white/[0.1] rounded-xl pl-3 pr-10 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500" />
+              <button id="btn-toggle-key" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white p-1">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <p id="lbl-key-note" class="text-[11px] text-zinc-400 mt-1.5 leading-snug">
+              Anahtar sadece bu tarayıcının hafızasında saklanır, hiçbir sunucuya veya GitHub'a gönderilmez.
+            </p>
+          </div>
+
+          <!-- Dynamic Gemini Model Selector -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-semibold text-zinc-300">Gemini Model</label>
+              <button id="btn-fetch-models" type="button" class="text-[11px] font-semibold text-purple-300 hover:text-purple-200 flex items-center gap-1 active:scale-95 transition">
+                <i id="icon-fetch-models" data-lucide="refresh-cw" class="w-3 h-3"></i>
+                <span id="lbl-fetch-models">API'den Çek</span>
+              </button>
+            </div>
+            <select id="set-model" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500"></select>
+            <p id="model-fetch-status" class="text-[11px] text-zinc-500 mt-1"></p>
+          </div>
+
+          <!-- Reply Style -->
+          <div>
+            <label id="lbl-reply-len" class="block text-xs font-semibold text-zinc-300 mb-1.5">Yanıt Uzunluğu Modu</label>
+            <select id="set-reply-mode" class="w-full bg-elevated border border-white/[0.1] rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-purple-500">
+              <option value="short">Kısa & Doğal DM (1-2 cümle)</option>
+              <option value="balanced">Dengeli (2-3 cümle)</option>
+              <option value="free">Serbest (Konuşmaya göre)</option>
+            </select>
+          </div>
+
+          <!-- Temperature -->
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label id="lbl-temp" class="text-xs font-semibold text-zinc-300">Doğallık / Yaratıcılık (Temperature)</label>
+              <span id="temp-val" class="text-xs font-bold text-purple-300">0.9</span>
+            </div>
+            <input id="set-temp" type="range" min="0.2" max="1.4" step="0.05" value="0.9" class="w-full accent-purple-500" />
+          </div>
+
+          <!-- Test API Button -->
+          <button id="btn-test-api" type="button" class="w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-200 flex items-center justify-center gap-2 transition active:scale-[0.99]">
+            <i data-lucide="wifi" class="w-4 h-4"></i>
+            <span id="lbl-test-api">Bağlantıyı Test Et</span>
+          </button>
+
+          <!-- PWA Install Prompt Button (shown when supported) -->
+          <button id="btn-pwa-install" type="button" class="hidden w-full py-2.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-200 text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-[0.99]">
+            <i data-lucide="smartphone" class="w-4 h-4"></i>
+            <span id="lbl-pwa-install">Ana Ekrana Ekle (Uygulama Olarak Kur)</span>
+          </button>
+
+          <!-- Danger Zone -->
+          <div class="pt-3 border-t border-white/[0.06]">
+            <button id="btn-wipe-all" type="button" class="w-full py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.99]">
+              <i data-lucide="trash" class="w-4 h-4"></i>
+              <span id="lbl-wipe-all">Tüm Yerel Verileri Temizle</span>
+            </button>
+          </div>
+        </div>
+        <div class="safe-bottom px-5 py-3.5 border-t border-white/[0.07] flex items-center justify-end gap-2 bg-surface shrink-0">
+          <button data-close="modal-settings" type="button" class="px-4 py-2.5 rounded-xl bg-white/[0.06] text-sm font-medium text-zinc-300 active:scale-95 transition">Kapat</button>
+          <button id="btn-save-settings" type="button" class="px-5 py-2.5 rounded-xl gradient-brand text-sm font-semibold text-white active:scale-95 transition">Kaydet</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONFIRM MODAL -->
+    <div id="modal-confirm" class="fixed inset-0 z-[60] hidden items-center justify-center modal-backdrop p-4">
+      <div class="w-full max-w-xs bg-surface border border-white/[0.1] rounded-2xl p-5 shadow-2xl animate-fade-up">
+        <h4 id="confirm-title" class="text-sm font-bold text-white mb-1.5">Emin misin?</h4>
+        <p id="confirm-msg" class="text-xs text-zinc-400 mb-4 leading-relaxed"></p>
+        <div class="flex gap-2 justify-end">
+          <button id="confirm-cancel" type="button" class="px-3.5 py-2 rounded-xl bg-white/[0.06] text-xs font-medium text-zinc-300 active:scale-95 transition">İptal</button>
+          <button id="confirm-ok" type="button" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white active:scale-95 transition">Sil</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 z-[70] pointer-events-none opacity-0 transition-all duration-200 px-4 py-2.5 rounded-xl bg-elevated border border-white/[0.12] text-xs font-semibold text-white shadow-2xl flex items-center gap-2 max-w-[90vw] no-select"></div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // EchoDM — Local-First Instagram DM AI Persona Studio (v2)
+    // =========================================================================
+
+    const COLORS = [
+      'linear-gradient(135deg,#8B5CF6,#EC4899)',
+      'linear-gradient(135deg,#3B82F6,#06B6D4)',
+      'linear-gradient(135deg,#F59E0B,#EF4444)',
+      'linear-gradient(135deg,#10B981,#14B8A6)',
+      'linear-gradient(135deg,#6366F1,#A855F7)',
+      'linear-gradient(135deg,#F43F5E,#FB7185)'
+    ];
+
+    const EMOJI_CATEGORIES = [
+      { id: 'vibe', icon: '😎', emojis: ['😎', '😂', '🤣', '💀', '🔥', '🥹', '😭', '🫠', '🙃', '😏', '😌', '🫡', '🤪', '🤩', '🥳', '😴', '🤯', '😤', '👀', '🫶', '✨'] },
+      { id: 'love', icon: '💜', emojis: ['💜', '❤️', '🩷', '💙', '💚', '🧡', '🖤', '🤍', '💕', '💖', '💘', '🫂', '🤝', '✌️', '🤘', '🤙', '👏', '🙏', '💪', '👑', '⚡'] },
+      { id: 'life', icon: '🎧', emojis: ['🎧', '🎮', '☕', '🍵', '🍕', '🍔', '🍟', '🌙', '🌟', '🌈', '🌊', '🚀', '🎧', '🎸', '🏀', '⚽', '🎯', '📸', '💻', '📚', '✈️'] },
+      { id: 'pets', icon: '🐱', emojis: ['🐱', '🐶', '🦊', '🐻', '🐼', '🐸', '🦁', '🐯', '🦋', '🐝', '🐙', '🦄', '🐧', '🦉', '🐺', '🦖', '🌸', '🍀', '🌵', '🍄', '🔮'] }
+    ];
+
+    const DEFAULT_MODELS = [
+      { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash (Önerilen)' },
+      { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro' },
+      { id: 'gemini-2.0-flash', label: 'gemini-2.0-flash' }
+    ];
+
+    const I18N = {
+      tr: {
+        subtitle: 'Kişisel DM AI Stüdyosu',
+        newBtn: 'Ekle',
+        apiWarn: 'API anahtarı olmadan demo modunda çalışır.',
+        search: 'Kişi ara...',
+        localStatus: 'IndexedDB · Yerel',
+        backup: 'Yedek',
+        restore: 'Yükle',
+        emptyTitle: 'Bir kişi seç veya JSON yükle',
+        emptyDesc: "Instagram'dan indirdiğin mesaj JSON dosyalarını doğrudan tarayıcında analiz et. Verilerin hiçbir sunucuya yüklenmez, yalnızca bu cihazda saklanır.",
+        emptyCta: 'Instagram JSON Yükle',
+        emptyApi: 'Gemini API Ayarları',
+        placeholderMsg: 'Mesaj yaz...',
+        typing: 'yazıyor...',
+        online: 'Çevrimiçi · Yerel Hafıza',
+        onlineDemo: 'Demo Kişi · Örnek Mod',
+        modalNewTitle: 'Yeni Kişi Oluştur',
+        dropTitle: 'Instagram message_1.json dosyasını seç',
+        dropSub: 'Uzun sohbetlerde message_2.json vb. birden fazla dosya seçebilirsin.',
+        pickFriend: 'Hangi kişi taklit edilecek?',
+        displayName: 'Uygulamada Görünen İsim',
+        emojiPick: 'Avatar',
+        avatarColor: 'Renk',
+        customEmoji: 'Özel:',
+        extraPrompt: 'Karakter Kartı (System Prompt)',
+        aiAnalyze: 'Gemini Derin Analiz',
+        profileTitle: 'Karakter Kartı',
+        profPrompt: 'Sistem Talimatı (Persona Prompt)',
+        profRefine: 'Gemini ile Yenile',
+        delPersona: 'Bu Kişiyi Sil',
+        settingsTitle: 'Ayarlar',
+        lang: 'Arayüz Dili',
+        keyNote: "Anahtar sadece bu tarayıcının hafızasında saklanır, hiçbir sunucuya veya GitHub'a gönderilmez.",
+        fetchModels: "API'den Çek",
+        replyLen: 'Yanıt Uzunluğu Modu',
+        temp: 'Doğallık / Yaratıcılık (Temperature)',
+        testApi: 'Bağlantıyı Test Et',
+        pwaInstall: 'Ana Ekrana Ekle (Uygulama Olarak Kur)',
+        wipeAll: 'Tüm Yerel Verileri Temizle',
+        noMatches: 'Eşleşen kişi bulunamadı.'
+      },
+      en: {
+        subtitle: 'Private DM AI Studio',
+        newBtn: 'Add',
+        apiWarn: 'Runs in demo mode without an API key.',
+        search: 'Search personas...',
+        localStatus: 'IndexedDB · Local',
+        backup: 'Backup',
+        restore: 'Restore',
+        emptyTitle: 'Pick a persona or import JSON',
+        emptyDesc: 'Parse Instagram message JSON files directly in your browser. Nothing is uploaded to any server—everything stays on this device.',
+        emptyCta: 'Import Instagram JSON',
+        emptyApi: 'Gemini API Settings',
+        placeholderMsg: 'Type a message...',
+        typing: 'typing...',
+        online: 'Online · Local Memory',
+        onlineDemo: 'Demo Persona · Sample Mode',
+        modalNewTitle: 'Create New Persona',
+        dropTitle: 'Choose Instagram message_1.json file(s)',
+        dropSub: 'For long chats, select message_1.json, message_2.json, etc. together.',
+        pickFriend: 'Who should the AI imitate?',
+        displayName: 'Display Name',
+        emojiPick: 'Avatar',
+        avatarColor: 'Color',
+        customEmoji: 'Custom:',
+        extraPrompt: 'Persona Card (System Prompt)',
+        aiAnalyze: 'Gemini Deep Analysis',
+        profileTitle: 'Persona Card',
+        profPrompt: 'System Instruction (Persona Prompt)',
+        profRefine: 'Refine with Gemini',
+        delPersona: 'Delete Persona',
+        settingsTitle: 'Settings',
+        lang: 'Interface Language',
+        keyNote: 'Your key is stored only in this browser and is never sent to any backend or GitHub.',
+        fetchModels: 'Fetch from API',
+        replyLen: 'Reply Length Mode',
+        temp: 'Creativity (Temperature)',
+        testApi: 'Test Connection',
+        pwaInstall: 'Add to Home Screen (Install App)',
+        wipeAll: 'Wipe All Local Data',
+        noMatches: 'No matching personas found.'
+      }
+    };
+
+    const DEMO_PERSONA = {
+      id: 'demo-efe',
+      name: 'Efe (Demo)',
+      emoji: '⚡',
+      color: COLORS[0],
+      isDemo: true,
+      createdAt: Date.now() - 60000,
+      stats: {
+        totalMsgs: 142,
+        friendMsgs: 74,
+        avgWords: 4.2,
+        shortPct: 58,
+        doubleTextPct: 34,
+        lowercasePct: 88,
+        laughStyle: '😂 / random',
+        activeTime: 'Akşam (18–24)',
+        topEmojis: ['😂', '💀', '🔥']
+      },
+      systemPrompt: `Sen kullanıcının yakın arkadaşı Efe'sin. Instagram DM'de yazışıyormuş gibi çok doğal, kısa ve samimi konuş.
+Kurallar:
+- Asla bir yapay zeka asistanı gibi konuşma. Yardımcı olmaya çalışma, resmi olma.
+- Çoğunlukla küçük harf kullan, cümle sonuna nokta koyma.
+- En fazla 1-2 kısa cümle yaz; bazen sadece "aynen", "yok artık", "ne alaka knk" gibi kısa tepkiler ver.
+- Ara sıra 😂, 💀 veya 🔥 kullan ama abartma.
+- Samimi arkadaş tonunda kal, esprili ve rahat ol.`,
+      rawPairs: [
+        { user: 'napıyosun', friend: 'uzanıyom ya sen napıyon' },
+        { user: 'akşam bişeyler yapalım mı', friend: 'olur da para yok ona göre 😂' },
+        { user: 'sınav nasıl geçti', friend: 'kanka sorma bile hayatta kaldık o yeter 💀' },
+        { user: 'çok uykum var', friend: 'git uyu o zaman niye hala ayaktasın' }
+      ],
+      chatHistory: [
+        { id: 'd1', role: 'model', text: 'oo naber nerelerdesin ya', ts: Date.now() - 120000 },
+        { id: 'd2', role: 'model', text: 'api anahtarını girersen veya kendi instagram json dosyanı yüklersen gerçek arkadaşların gibi yazmaya başlarım 😂', ts: Date.now() - 110000 }
+      ]
+    };
+
+    let state = {
+      personas: [],
+      activeId: null,
+      settings: {
+        apiKey: '',
+        model: 'gemini-2.5-flash',
+        availableModels: DEFAULT_MODELS,
+        replyMode: 'short',
+        temperature: 0.9,
+        lang: 'tr'
+      },
+      isGenerating: false,
+      newDraft: {
+        emoji: '😎',
+        color: COLORS[0],
+        parsedMessages: [],
+        participants: [],
+        friendName: '',
+        stats: null,
+        rawPairs: []
+      },
+      profEmoji: '💬',
+      emojiCatNew: 'vibe',
+      emojiCatProf: 'vibe'
+    };
+
+    // =========================================================================
+    // Android Back Gesture / History API Navigation Stack
+    // =========================================================================
+    const openModalsOrder = [];
+    let isPopStateActive = false;
+
+    function pushNavState(tag) {
+      try {
+        history.pushState({ echodm: tag, ts: Date.now() }, '');
+      } catch { /* ignore */ }
+    }
+
+    function openModal(id) {
+      const el = $(id);
+      if (!el.classList.contains('hidden')) return;
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+      if (window.lucide) lucide.createIcons({ nodes: [el] });
+      openModalsOrder.push(id);
+      pushNavState('modal:' + id);
+    }
+
+    function closeModal(id, fromPopState = false) {
+      const el = $(id);
+      if (el.classList.contains('hidden')) return;
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+      const idx = openModalsOrder.lastIndexOf(id);
+      if (idx >= 0) openModalsOrder.splice(idx, 1);
+      if (id === 'modal-confirm' && confirmResolver) {
+        const res = confirmResolver;
+        confirmResolver = null;
+        res(false);
+      }
+      if (!fromPopState && !isPopStateActive) {
+        try {
+          if (history.state && history.state.echodm === 'modal:' + id) {
+            isPopStateActive = true;
+            history.back();
+            setTimeout(() => { isPopStateActive = false; }, 120);
+          }
+        } catch { /* ignore */ }
+      }
+    }
+
+    window.addEventListener('popstate', () => {
+      if (isPopStateActive) return;
+      // 1) Close topmost open modal first
+      if (openModalsOrder.length > 0) {
+        const topId = openModalsOrder[openModalsOrder.length - 1];
+        closeModal(topId, true);
+        return;
+      }
+      // 2) On mobile, if inside a chat room, go back to persona list
+      if (window.innerWidth < 768 && !$('chat-pane').classList.contains('hidden')) {
+        goBackMobile(true);
+        return;
+      }
+    });
+
+    // =========================================================================
+    // Storage (IndexedDB + localStorage fallback)
+    // =========================================================================
+    const DB_NAME = 'EchoDM_DB';
+    const DB_VERSION = 1;
+    let dbPromise = null;
+
+    function openDB() {
+      if (dbPromise) return dbPromise;
+      dbPromise = new Promise((resolve) => {
+        try {
+          if (!window.indexedDB) return resolve(null);
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains('personas')) {
+              db.createObjectStore('personas', { keyPath: 'id' });
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch { resolve(null); }
+      });
+      return dbPromise;
+    }
+
+    async function dbGetAllPersonas() {
+      const db = await openDB();
+      if (!db) return [];
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('personas', 'readonly');
+          const req = tx.objectStore('personas').getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch { resolve([]); }
+      });
+    }
+
+    async function dbPutPersona(persona) {
+      const db = await openDB();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('personas', 'readwrite');
+          tx.objectStore('personas').put(persona);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch { resolve(); }
+      });
+    }
+
+    async function dbDeletePersona(id) {
+      const db = await openDB();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('personas', 'readwrite');
+          tx.objectStore('personas').delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch { resolve(); }
+      });
+    }
+
+    async function dbClearPersonas() {
+      const db = await openDB();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction('personas', 'readwrite');
+          tx.objectStore('personas').clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch { resolve(); }
+      });
+    }
+
+    function saveSettingsLocal() {
+      try { localStorage.setItem('echodm_settings', JSON.stringify(state.settings)); } catch { /* ignore */ }
+    }
+
+    function loadSettingsLocal() {
+      try {
+        const raw = localStorage.getItem('echodm_settings');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.settings = { ...state.settings, ...parsed };
+          if (!Array.isArray(state.settings.availableModels) || !state.settings.availableModels.length) {
+            state.settings.availableModels = DEFAULT_MODELS;
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    // =========================================================================
+    // Instagram JSON Parsing & Deep Personality DNA Analyzer
+    // =========================================================================
+    function fixInstagramEncoding(str) {
+      if (typeof str !== 'string') return '';
+      try {
+        const bytes = new Uint8Array(str.length);
+        for (let i = 0; i < str.length; i++) {
+          const code = str.charCodeAt(i);
+          if (code > 255) return str;
+          bytes[i] = code;
+        }
+        return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+      } catch { return str; }
+    }
+
+    function isSystemNoise(text) {
+      if (!text || !text.trim()) return true;
+      const t = text.trim().toLowerCase();
+      const patterns = [
+        'liked a message', 'reacted ', 'sent an attachment', 'shared a story',
+        'video call', 'audio call', 'missed video', 'missed audio',
+        'bir mesajı beğendi', 'mesaja ifade bıraktı', 'bir ek gönderdi',
+        'hikayesini paylaştı', 'bir reel paylaştı', 'görüntülü arama', 'sesli arama'
+      ];
+      return patterns.some((p) => t.startsWith(p) || t === p);
+    }
+
+    function extractEmojis(text) {
+      const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/gu;
+      return text.match(emojiRegex) || [];
+    }
+
+    function analyzeConversation(messages, friendName) {
+      const friendMsgs = messages.filter((m) => m.sender === friendName);
+      if (!friendMsgs.length) {
+        return {
+          stats: { totalMsgs: messages.length, friendMsgs: 0, avgWords: 0, shortPct: 0, doubleTextPct: 0, lowercasePct: 0, laughStyle: '—', activeTime: '—', topEmojis: [], topBigrams: [], slangHits: [] },
+          rawPairs: [],
+          prompt: ''
+        };
+      }
+
+      let wordSum = 0;
+      let lowerCount = 0;
+      let upperStartCount = 0;
+      let dotEndCount = 0;
+      let questionCount = 0;
+      let exclCount = 0;
+      let shortCount = 0;
+      let elongateCount = 0;
+      let doubleTextEvents = 0;
+      let friendTurnStarts = 0;
+
+      const laughCounts = { random: 0, jsjs: 0, haha: 0, lol: 0, emoji: 0 };
+      const hourBuckets = [0, 0, 0, 0]; // 0-6, 6-12, 12-18, 18-24
+      const emojiCounts = {};
+      const wordCounts = {};
+      const bigramCounts = {};
+      const slangCounts = {};
+
+      const slangDict = [
+        'knk', 'kanka', 'kankam', 'aq', 'amk', 'mk', 'ya', 'yaa', 'valla', 'vallahi', 'harbi', 'harbiden',
+        'aynen', 'bi', 'lan', 'la', 'off', 'oof', 'tmm', 'tamam', 'ok', 'eyv', 'eyvallah', 'moruk', 'bro',
+        'aga', 'reis', 'hacı', 'abi', 'abla', 'kız', 'kızım', 'oğlum', 'olm', 'olum', 'baya', 'aşırı',
+        'cidden', 'gerçekten', 'neyse', 'boşver', 'falan', 'felan', 'filan', 'yani', 'yaani', 'naber',
+        'napıyon', 'napiyon', 'napıyosun', 'niye', 'neden', 'sorma', 'hayda', 'oha', 'yuh', 'yokartık',
+        'lol', 'lmao', 'bro', 'fr', 'ngl', 'tbh', 'idk', 'omg', 'wtf', 'bruh', 'literally'
+      ];
+      const slangSet = new Set(slangDict);
+      const stopWords = new Set(['ve', 'bir', 'bu', 'da', 'de', 'ki', 'mi', 'mı', 'mu', 'mü', 'ne', 'ama', 'ben', 'sen', 'o', 'çok', 'var', 'yok', 'için', 'gibi', 'daha', 'en', 'the', 'and', 'to', 'of', 'in', 'is', 'it', 'you', 'that', 'a', 'an']);
+
+      // Double-texting rhythm calculation
+      for (let i = 0; i < messages.length; i++) {
+        if (messages[i].sender === friendName) {
+          const prevSame = i > 0 && messages[i - 1].sender === friendName;
+          if (!prevSame) {
+            friendTurnStarts++;
+            if (i + 1 < messages.length && messages[i + 1].sender === friendName) {
+              doubleTextEvents++;
+            }
+          }
+        }
+      }
+
+      friendMsgs.forEach((m) => {
+        const t = m.text.trim();
+        const low = t.toLowerCase();
+        const words = t.split(/\s+/).filter(Boolean);
+        wordSum += words.length;
+        if (words.length <= 3) shortCount++;
+        if (t === low && /[a-zçğıöşü]/.test(t)) lowerCount++;
+        if (/^[A-ZÇĞİÖŞÜ]/.test(t)) upperStartCount++;
+        if (t.endsWith('.')) dotEndCount++;
+        if (t.includes('?')) questionCount++;
+        if (t.includes('!')) exclCount++;
+        if (/(.)\1{2,}/i.test(t) && !/https?:/i.test(t)) elongateCount++;
+
+        // Time-of-day distribution
+        if (m.ts) {
+          const h = new Date(m.ts).getHours();
+          hourBuckets[Math.floor(h / 6)]++;
+        }
+
+        // Laugh style analysis
+        if (/(jsjs|sjsj|ksks|ksjs)/i.test(low)) laughCounts.jsjs++;
+        else if (/(asd|sdf|dfg|fgh|ghj|qwe|jkl|klş|şlk)/i.test(low) && low.length >= 4) laughCounts.random++;
+        else if (/(haha|hehe|hihi|eheh)/i.test(low)) laughCounts.haha++;
+        else if (/\b(lol|lmao|rofl)\b/i.test(low)) laughCounts.lol++;
+
+        const ems = extractEmojis(t);
+        if (ems.some((e) => e === '😂' || e === '🤣' || e === '💀')) laughCounts.emoji++;
+        ems.forEach((em) => { emojiCounts[em] = (emojiCounts[em] || 0) + 1; });
+
+        const cleanWords = words
+          .map((w) => w.toLowerCase().replace(/[^a-zçğıöşü0-9]/gi, ''))
+          .filter(Boolean);
+
+        cleanWords.forEach((cw) => {
+          if (slangSet.has(cw)) slangCounts[cw] = (slangCounts[cw] || 0) + 1;
+          if (cw.length >= 3 && !stopWords.has(cw)) {
+            wordCounts[cw] = (wordCounts[cw] || 0) + 1;
+          }
+        });
+
+        // Bigrams (2-word catchphrases)
+        for (let i = 0; i < cleanWords.length - 1; i++) {
+          const a = cleanWords[i], b = cleanWords[i + 1];
+          if (a.length >= 2 && b.length >= 2 && !(stopWords.has(a) && stopWords.has(b))) {
+            const bg = `${a} ${b}`;
+            bigramCounts[bg] = (bigramCounts[bg] || 0) + 1;
+          }
+        }
+      });
+
+      const n = friendMsgs.length;
+      const avgWords = Number((wordSum / n).toFixed(1));
+      const shortPct = Math.round((shortCount / n) * 100);
+      const doubleTextPct = friendTurnStarts ? Math.round((doubleTextEvents / friendTurnStarts) * 100) : 0;
+      const lowercasePct = Math.round((lowerCount / n) * 100);
+      const dotPct = Math.round((dotEndCount / n) * 100);
+      const questionPct = Math.round((questionCount / n) * 100);
+      const exclPct = Math.round((exclCount / n) * 100);
+      const elongatePct = Math.round((elongateCount / n) * 100);
+
+      const topEmojis = Object.entries(emojiCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([e]) => e);
+      const topWords = Object.entries(wordCounts).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([w]) => w);
+      const topSlang = Object.entries(slangCounts).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([w, c]) => `${w}(${c})`);
+      const topBigrams = Object.entries(bigramCounts).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([b]) => b);
+
+      const laughLabels = { random: 'random (asdasd/sdf)', jsjs: 'jsjsj/sjsj', haha: 'hahaha', lol: 'lol/lmao', emoji: '😂/💀 emoji' };
+      const topLaughEntry = Object.entries(laughCounts).sort((a, b) => b[1] - a[1])[0];
+      const laughStyle = (topLaughEntry && topLaughEntry[1] > 0) ? laughLabels[topLaughEntry[0]] : 'nadiren güler';
+
+      const timeLabels = ['Gece (00–06)', 'Sabah (06–12)', 'Öğlen (12–18)', 'Akşam (18–24)'];
+      const maxBucketIdx = hourBuckets.indexOf(Math.max(...hourBuckets));
+      const activeTime = hourBuckets[maxBucketIdx] > 0 ? timeLabels[maxBucketIdx] : '—';
+
+      // Build diverse user -> friend pairs (include multi-line friend bursts)
+      const rawPairs = [];
+      for (let i = 0; i < messages.length - 1; i++) {
+        const curr = messages[i];
+        const next = messages[i + 1];
+        if (curr.sender !== friendName && next.sender === friendName) {
+          const userText = curr.text;
+          let burst = [next.text];
+          let j = i + 2;
+          while (j < messages.length && messages[j].sender === friendName && burst.length < 3 && burst.join(' ').length < 140) {
+            burst.push(messages[j].text);
+            j++;
+          }
+          const friendText = burst.join(' / ');
+          if (userText.length <= 320 && friendText.length <= 320) {
+            rawPairs.push({ user: userText, friend: friendText });
+          }
+        }
+      }
+
+      // Diverse sampling across history (short, reactive, longer, questions)
+      const sampled = pickDiversePairs(rawPairs, 22);
+
+      const styleLines = [
+        `Sen "${friendName}" adlı gerçek kişisin ve kullanıcıyla Instagram DM üzerinden yazışıyorsun.`,
+        `ASLA yapay zeka asistanı gibi davranma. Düzenli paragraflar, liste yapma, aşırı kibarlık ("Elbette!", "Nasıl yardımcı olabilirim?", "Harika bir soru!") KESİNLİKLE YASAK.`,
+        ``,
+        `## Yazım & Karakter DNA'sı (Gerçek Sohbet Analizi)`,
+        `- Ortalama mesaj uzunluğun: ~${avgWords} kelime. Mesajlarının %${shortPct}'i 3 kelime veya daha kısa.`,
+        `- Mesaj ritmi (double-text): Konuşmaların %${doubleTextPct}'inde arka arkaya 2+ kısa mesaj atarsın.${doubleTextPct > 35 ? ' Bazen iki ayrı kısa cümleyi alt alta satır bölerek yaz.' : ''}`,
+        `- Büyük/küçük harf: %${lowercasePct} oranında tamamen küçük harf kullanırsın (${lowercasePct > 60 ? 'hep küçük harfle yaz' : 'normal/karışık yaz'}).`,
+        `- Noktalama: Cümle sonuna nokta koyma oranın %${dotPct} (${dotPct < 20 ? 'nokta koyma' : 'bazen nokta koy'}), soru sorma oranın %${questionPct}, ünlem oranın %${exclPct}.`,
+        `- Harf uzatma alışkanlığı: %${elongatePct}${elongatePct > 10 ? ' (bazen "yaaa", "offf", "iyiii" gibi harf uzatırsın).' : ' (nadir).'}`,
+        `- Gülme tarzın: ${laughStyle}.`,
+        `- En aktif olduğun saatler: ${activeTime}.`,
+        topEmojis.length ? `- En sık kullandığın emojiler: ${topEmojis.join(' ')} (dozunda kullan).` : `- Çok nadir emoji kullanırsın.`,
+        topSlang.length ? `- Sık kullandığın hitap/argo/dolgu kelimeleri: ${topSlang.join(', ')}.` : '',
+        topBigrams.length ? `- Tipik ikili ifadelerin: ${topBigrams.join(', ')}.` : '',
+        topWords.length ? `- Öne çıkan kelimelerin: ${topWords.join(', ')}.` : '',
+        ``,
+        `## Gerçek Mesajlaşma Örnekleri (Birebir Üslup Referansı)`,
+        ...sampled.map((p) => `Kullanıcı: ${p.user}\nSen: ${p.friend.replace(/ \/ /g, '\n')}`)
+      ].filter((line) => line !== '');
+
+      return {
+        stats: {
+          totalMsgs: messages.length,
+          friendMsgs: n,
+          avgWords,
+          shortPct,
+          doubleTextPct,
+          lowercasePct,
+          dotPct,
+          questionPct,
+          elongatePct,
+          laughStyle,
+          activeTime,
+          topEmojis,
+          topBigrams,
+          slangHits: topSlang
+        },
+        rawPairs: rawPairs.slice(-700),
+        prompt: styleLines.join('\n')
+      };
+    }
+
+    function pickDiversePairs(pairs, targetCount) {
+      if (pairs.length <= targetCount) return pairs;
+      const step = Math.max(1, Math.floor(pairs.length / targetCount));
+      const picked = [];
+      for (let i = 0; i < pairs.length && picked.length < targetCount; i += step) {
+        picked.push(pairs[i]);
+      }
+      return picked;
+    }
+
+    function retrieveRelevantPairs(persona, userText, limit = 6) {
+      const pairs = persona.rawPairs || [];
+      if (!pairs.length) return [];
+      const tokens = userText.toLowerCase().replace(/[^a-zçğıöşü0-9\s]/gi, '').split(/\s+/).filter((w) => w.length >= 2);
+      if (!tokens.length) return pairs.slice(-limit);
+      const scored = pairs.map((p, idx) => {
+        const hay = (p.user + ' ' + p.friend).toLowerCase();
+        let score = 0;
+        tokens.forEach((tok) => {
+          if (hay.includes(tok)) score += tok.length >= 4 ? 3 : 1;
+        });
+        return { p, score, idx };
+      });
+      const hits = scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score || b.idx - a.idx).slice(0, limit).map((x) => x.p);
+      return hits.length ? hits : pairs.slice(-4);
+    }
+
+    // =========================================================================
+    // Gemini API Integration + Dynamic Model Fetching
+    // =========================================================================
+    async function fetchGeminiModelsFromAPI(apiKey) {
+      const key = (apiKey || '').trim();
+      if (!key) throw new Error('NO_API_KEY');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=100`;
+      const res = await fetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+
+      const excludedKeywords = ['embedding', 'imagen', 'veo', 'aqa', 'tts', 'audio', 'whisper', 'moderation', 'robotics', 'computer-use', 'banana', 'image-generation'];
+      const textModels = (data.models || [])
+        .filter((m) => {
+          const methods = m.supportedGenerationMethods || [];
+          const name = (m.name || '').toLowerCase();
+          if (!methods.includes('generateContent')) return false;
+          if (!name.includes('gemini')) return false;
+          return !excludedKeywords.some((kw) => name.includes(kw));
+        })
+        .map((m) => {
+          const id = m.name.replace(/^models\//, '');
+          const label = m.displayName ? `${m.displayName} (${id})` : id;
+          return { id, label };
+        })
+        .sort((a, b) => {
+          // Put newest flash/pro models near top
+          const score = (x) => {
+            let s = 0;
+            if (x.id.includes('2.5')) s += 30;
+            else if (x.id.includes('2.0')) s += 20;
+            else if (x.id.includes('1.5')) s += 10;
+            if (x.id.includes('flash') && !x.id.includes('lite')) s += 5;
+            if (x.id.includes('pro')) s += 4;
+            if (x.id.includes('preview') || x.id.includes('exp')) s -= 2;
+            return s;
+          };
+          return score(b) - score(a) || a.id.localeCompare(b.id);
+        });
+
+      if (!textModels.length) throw new Error('NO_TEXT_MODELS');
+      return textModels;
+    }
+
+    function populateModelSelect(models, selectedId) {
+      const sel = $('set-model');
+      sel.innerHTML = '';
+      const list = (models && models.length) ? models : DEFAULT_MODELS;
+      list.forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m.id;
+        opt.textContent = m.label || m.id;
+        sel.appendChild(opt);
+      });
+      if (selectedId && list.some((m) => m.id === selectedId)) {
+        sel.value = selectedId;
+      } else if (list.length) {
+        sel.value = list[0].id;
+      }
+    }
+
+    async function callGeminiAPI({ systemPrompt, contents, temperature, maxTokens }) {
+      const { apiKey, model } = state.settings;
+      if (!apiKey || !apiKey.trim()) throw new Error('NO_API_KEY');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+      const body = {
+        contents,
+        generationConfig: {
+          temperature: temperature ?? state.settings.temperature,
+          maxOutputTokens: maxTokens ?? 300
+        },
+        safetySettings: [
+          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+          { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+          { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' }
+        ]
+      };
+      if (systemPrompt) {
+        body.system_instruction = { parts: [{ text: systemPrompt }] };
+      }
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+      if (!text) throw new Error('EMPTY_RESPONSE');
+      return text;
+    }
+
+    async function generateDeepPersonaPrompt(friendName, rawPairs, stats, fallbackPrompt) {
+      const diverseSample = pickDiversePairs(rawPairs || [], 80);
+      const sampleText = diverseSample.map((p) => `U: ${p.user}\nF: ${p.friend}`).join('\n---\n');
+      if (!sampleText) return fallbackPrompt;
+
+      const statsJson = stats ? JSON.stringify({
+        avgWords: stats.avgWords,
+        shortReplyPct: stats.shortPct,
+        doubleTextPct: stats.doubleTextPct,
+        lowercasePct: stats.lowercasePct,
+        periodEndPct: stats.dotPct,
+        questionPct: stats.questionPct,
+        elongatedLettersPct: stats.elongatePct,
+        laughStyle: stats.laughStyle,
+        activeTime: stats.activeTime,
+        topEmojis: stats.topEmojis,
+        slangAndFillers: stats.slangHits,
+        topBigrams: stats.topBigrams
+      }, null, 2) : '{}';
+
+      const metaPrompt = `Aşağıda "${friendName}" adlı kişinin Instagram DM geçmişinden çıkarılmış istatistiksel DNA raporu ve ${diverseSample.length} adet gerçek diyalog örneği var.
+
+Görevin: Bir dil modelinin "${friendName}" ile kullanıcı arasında HİÇBİR FARK ANLAŞILMAYACAK kadar birebir aynı yazması için doğrudan kullanılabilir, ultra detaylı ve keskin bir **System Prompt** hazırlamak.
+
+Hazırlayacağın System Prompt şu başlıkları mutlaka net, somut kurallarla içermeli:
+1. **Kimlik & Temel Duruş:** Bu kişinin mizacı, sıcak/soğuk/sarkastik/umursamaz dengesi, kullanıcıyla ilişki dinamiği.
+2. **Yazım Kuralları & Kusurları:** Küçük/büyük harf, noktalama eksikliği, kısaltmalar, yazım hataları, harf uzatma alışkanlığı.
+3. **Mesaj Ritmi & Uzunluk:** Kısa/uzun cevap dengesi, double-texting (alt alta kısa cümleler), konu değiştirme veya kestirip atma tarzı.
+4. **Gülme & Tepki Stili:** Şaşırma, dalga geçme, gülme (random/jsjs/emoji vb.), sinirlenme, onaylama tepkileri.
+5. **Kelime & Argo Sözlüğü:** Sık kullandığı dolgu kelimeleri, hitap şekilleri, ikili kalıplar, emoji dozajı.
+6. **Kesin Yasaklar:** "Asla asistan gibi konuşma", "yapay kibarlık yapma", "her cümleye soru ekleme" gibi ele verecek tüm AI refleksleri.
+7. **Gerçek Üslup Örnekleri:** En karakteristik 10-12 kısa diyalog çifti.
+
+Sadece doğrudan kopyalanıp kullanılabilecek hazır System Prompt metnini döndür; açıklama veya giriş/çıkış cümlesi ekleme.
+
+İstatistiksel DNA:
+${statsJson}
+
+Gerçek Diyalog Örnekleri:
+${sampleText}`;
+
+      return await callGeminiAPI({
+        systemPrompt: 'Sen sosyodilbilim ve konuşma tarzı klonlama konusunda uzman kıdemli bir profil analistisin. Çok keskin, somut ve gözleme dayalı sistem talimatları üretirsin.',
+        contents: [{ role: 'user', parts: [{ text: metaPrompt }] }],
+        temperature: 0.45,
+        maxTokens: 2048
+      });
+    }
+
+    function buildReplyModeRule() {
+      if (state.settings.replyMode === 'short') {
+        return '\nÖNEMLİ: Tek bir gerçek Instagram DM cevabı gibi ÇOK KISA yaz (genelde 1-2 kısa cümle veya bazen tek 1-3 kelime). Uzun liste veya paragraf yazma.';
+      }
+      if (state.settings.replyMode === 'balanced') {
+        return '\nNot: Doğal DM uzunluğunda (2-3 kısa cümle) cevap ver.';
+      }
+      return '';
+    }
+
+    function smartDemoReply(persona, userText) {
+      const t = userText.toLowerCase();
+      const hits = retrieveRelevantPairs(persona, userText, 1);
+      if (t.includes('naber') || t.includes('nasılsın') || t.includes('napıyosun')) return 'iyi ya uzanıyom sen napıyon';
+      if (t.includes('selam') || t.includes('merhaba') || t.includes('slm')) return 'selamm naber';
+      if (t.includes('sınav') || t.includes('ders') || t.includes('okul')) return 'kanka sorma bile hayatta kaldık yeter 💀';
+      if (t.includes('para') || t.includes('pahalı')) return 'bende de yok ona göre 😂';
+      if (hits.length && hits[0].friend && !persona.isDemo) {
+        return hits[0].friend.split(' / ')[0];
+      }
+      const pool = [
+        'aynen ya çok haklısın 😂',
+        'ne alaka knk anlamadım',
+        'olur bana uyar da saat kaçta',
+        'harbi mi diyon şaka yapma 💀',
+        'şimdi baktım da baya iyiymiş aslında',
+        'neyse ya bakarız ona sonra'
+      ];
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    // =========================================================================
+    // UI Helpers & Rich Emoji Picker
+    // =========================================================================
+    function $(id) { return document.getElementById(id); }
+
+    let toastTimer = null;
+    function showToast(msg, type = 'info') {
+      const el = $('toast');
+      const icon = type === 'error' ? 'alert-circle' : type === 'success' ? 'check-circle-2' : 'info';
+      const color = type === 'error' ? 'text-rose-400' : type === 'success' ? 'text-emerald-400' : 'text-purple-400';
+      el.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4 ${color} shrink-0"></i><span>${escapeHtml(msg)}</span>`;
+      if (window.lucide) lucide.createIcons({ nodes: [el] });
+      el.classList.remove('opacity-0', '-translate-y-2');
+      el.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100', 'translate-y-0');
+        el.classList.add('opacity-0', '-translate-y-2');
+      }, 2800);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function formatTime(ts) {
+      if (!ts) return '';
+      return new Date(ts).toLocaleTimeString(state.settings.lang === 'tr' ? 'tr-TR' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    let confirmResolver = null;
+    function askConfirm(title, message, okLabel = 'Sil') {
+      $('confirm-title').textContent = title;
+      $('confirm-msg').textContent = message;
+      $('confirm-ok').textContent = okLabel;
+      openModal('modal-confirm');
+      return new Promise((resolve) => { confirmResolver = resolve; });
+    }
+
+    function renderEmojiPicker(target) {
+      const isNew = target === 'new';
+      const tabsEl = $(isNew ? 'emoji-tabs-new' : 'emoji-tabs-prof');
+      const gridEl = $(isNew ? 'emoji-grid-new' : 'emoji-grid-prof');
+      const activeCatId = isNew ? state.emojiCatNew : state.emojiCatProf;
+      const activeCat = EMOJI_CATEGORIES.find((c) => c.id === activeCatId) || EMOJI_CATEGORIES[0];
+
+      tabsEl.innerHTML = '';
+      EMOJI_CATEGORIES.forEach((cat) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `px-2.5 py-1 rounded-lg text-base transition ${cat.id === activeCatId ? 'bg-purple-600/30 border border-purple-500/40' : 'hover:bg-white/[0.06] border border-transparent'}`;
+        btn.textContent = cat.icon;
+        btn.addEventListener('click', () => {
+          if (isNew) state.emojiCatNew = cat.id;
+          else state.emojiCatProf = cat.id;
+          renderEmojiPicker(target);
+        });
+        tabsEl.appendChild(btn);
+      });
+
+      gridEl.innerHTML = '';
+      activeCat.emojis.forEach((em) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isSel = isNew ? state.newDraft.emoji === em : state.profEmoji === em;
+        btn.className = `h-9 rounded-xl text-xl flex items-center justify-center transition active:scale-90 ${isSel ? 'bg-purple-600/35 ring-1 ring-purple-400' : 'hover:bg-white/[0.08]'}`;
+        btn.textContent = em;
+        btn.addEventListener('click', () => {
+          if (isNew) {
+            state.newDraft.emoji = em;
+            $('new-emoji-display').textContent = em;
+            $('emoji-picker-panel-new').classList.add('hidden');
+          } else {
+            state.profEmoji = em;
+            $('prof-emoji-display').textContent = em;
+            $('emoji-picker-panel-prof').classList.add('hidden');
+          }
+          renderEmojiPicker(target);
+        });
+        gridEl.appendChild(btn);
+      });
+    }
+
+    function applyI18n() {
+      const t = I18N[state.settings.lang] || I18N.tr;
+      $('lbl-subtitle').textContent = t.subtitle;
+      $('lbl-new-btn').textContent = t.newBtn;
+      $('lbl-api-warn').textContent = t.apiWarn;
+      $('search-input').placeholder = t.search;
+      $('lbl-local-status').textContent = t.localStatus;
+      $('lbl-backup').textContent = t.backup;
+      $('lbl-restore').textContent = t.restore;
+      $('lbl-empty-title').textContent = t.emptyTitle;
+      $('lbl-empty-desc').textContent = t.emptyDesc;
+      $('lbl-empty-cta').textContent = t.emptyCta;
+      $('lbl-empty-api').textContent = t.emptyApi;
+      $('chat-input').placeholder = t.placeholderMsg;
+      $('lbl-modal-new-title').textContent = t.modalNewTitle;
+      $('lbl-drop-title').textContent = t.dropTitle;
+      $('lbl-drop-sub').textContent = t.dropSub;
+      $('lbl-pick-friend').textContent = t.pickFriend;
+      $('lbl-display-name').textContent = t.displayName;
+      $('lbl-emoji-pick').textContent = t.emojiPick;
+      $('lbl-avatar-color').textContent = t.avatarColor;
+      $('lbl-custom-emoji').textContent = t.customEmoji;
+      $('lbl-extra-prompt').textContent = t.extraPrompt;
+      $('lbl-ai-analyze').textContent = t.aiAnalyze;
+      $('lbl-prof-prompt').textContent = t.profPrompt;
+      $('lbl-prof-refine').textContent = t.profRefine;
+      $('lbl-del-persona').textContent = t.delPersona;
+      $('lbl-settings-title').querySelector('span').textContent = t.settingsTitle;
+      $('lbl-lang').textContent = t.lang;
+      $('lbl-key-note').textContent = t.keyNote;
+      $('lbl-fetch-models').textContent = t.fetchModels;
+      $('lbl-reply-len').textContent = t.replyLen;
+      $('lbl-temp').textContent = t.temp;
+      $('lbl-test-api').textContent = t.testApi;
+      $('lbl-pwa-install').textContent = t.pwaInstall;
+      $('lbl-wipe-all').textContent = t.wipeAll;
+
+      document.querySelectorAll('.lang-btn').forEach((btn) => {
+        const active = btn.dataset.lang === state.settings.lang;
+        btn.className = `lang-btn px-2.5 py-1 rounded-md text-xs font-semibold transition ${active ? 'bg-purple-600 text-white' : 'text-zinc-400 hover:text-zinc-200'}`;
+      });
+    }
+
+    function updateApiBanner() {
+      const hasKey = Boolean(state.settings.apiKey && state.settings.apiKey.trim());
+      $('api-banner').classList.toggle('hidden', hasKey);
+    }
+
+    function renderColorPicker() {
+      const wrap = $('color-picker');
+      wrap.innerHTML = '';
+      COLORS.forEach((c) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.style.background = c;
+        btn.className = `w-6 h-6 rounded-full transition ${state.newDraft.color === c ? 'ring-2 ring-white ring-offset-2 ring-offset-surface scale-110' : 'opacity-70 hover:opacity-100'}`;
+        btn.addEventListener('click', () => {
+          state.newDraft.color = c;
+          $('btn-toggle-emoji-new').style.background = c;
+          renderColorPicker();
+        });
+        wrap.appendChild(btn);
+      });
+      $('btn-toggle-emoji-new').style.background = state.newDraft.color;
+    }
+
+    function renderStatsGrid(containerId, badgesId, stats) {
+      const el = $(containerId);
+      const badgeEl = $(badgesId);
+      if (!stats) {
+        el.innerHTML = '';
+        if (badgeEl) badgeEl.innerHTML = '';
+        return;
+      }
+      const tr = state.settings.lang === 'tr';
+      el.innerHTML = `
+        <div class="bg-elevated/80 border border-white/[0.06] rounded-xl p-2.5 text-center">
+          <div class="text-sm font-bold text-white">${stats.friendMsgs ?? 0}</div>
+          <div class="text-[10px] text-zinc-400 mt-0.5">${tr ? 'Mesajı' : 'Msgs'}</div>
+        </div>
+        <div class="bg-elevated/80 border border-white/[0.06] rounded-xl p-2.5 text-center">
+          <div class="text-sm font-bold text-white">${stats.avgWords ?? 0}</div>
+          <div class="text-[10px] text-zinc-400 mt-0.5">${tr ? 'Ort. Kelime' : 'Avg Words'}</div>
+        </div>
+        <div class="bg-elevated/80 border border-white/[0.06] rounded-xl p-2.5 text-center">
+          <div class="text-sm font-bold text-white truncate">${(stats.topEmojis && stats.topEmojis.length) ? stats.topEmojis.slice(0, 3).join('') : '—'}</div>
+          <div class="text-[10px] text-zinc-400 mt-0.5">${tr ? 'Emojileri' : 'Top Emojis'}</div>
+        </div>
+      `;
+      if (badgeEl) {
+        const chips = [];
+        if (stats.lowercasePct !== undefined) chips.push(`${tr ? 'Küçük harf' : 'Lowercase'}: %${stats.lowercasePct}`);
+        if (stats.shortPct !== undefined) chips.push(`${tr ? 'Kısa cevap' : 'Short'}: %${stats.shortPct}`);
+        if (stats.doubleTextPct !== undefined) chips.push(`Double-text: %${stats.doubleTextPct}`);
+        if (stats.laughStyle && stats.laughStyle !== '—') chips.push(`${tr ? 'Gülme' : 'Laugh'}: ${stats.laughStyle}`);
+        if (stats.activeTime && stats.activeTime !== '—') chips.push(`${stats.activeTime}`);
+        badgeEl.innerHTML = chips.map((c) => `<span class="text-[10px] font-medium px-2 py-1 rounded-lg bg-white/[0.05] border border-white/[0.07] text-zinc-300">${escapeHtml(c)}</span>`).join('');
+      }
+    }
+
+    function renderPersonaList() {
+      const list = $('persona-list');
+      const query = $('search-input').value.trim().toLowerCase();
+      const filtered = state.personas
+        .filter((p) => !query || p.name.toLowerCase().includes(query))
+        .sort((a, b) => {
+          const la = a.chatHistory?.length ? a.chatHistory[a.chatHistory.length - 1].ts : a.createdAt || 0;
+          const lb = b.chatHistory?.length ? b.chatHistory[b.chatHistory.length - 1].ts : b.createdAt || 0;
+          return lb - la;
+        });
+
+      if (!filtered.length) {
+        list.innerHTML = `<div class="text-center py-10 px-4 text-xs text-zinc-500">${I18N[state.settings.lang].noMatches}</div>`;
+        return;
+      }
+
+      list.innerHTML = '';
+      filtered.forEach((p) => {
+        const lastMsg = p.chatHistory?.length ? p.chatHistory[p.chatHistory.length - 1] : null;
+        const preview = lastMsg ? lastMsg.text : (state.settings.lang === 'tr' ? 'Sohbete başla...' : 'Start chatting...');
+        const active = p.id === state.activeId;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `w-full px-3 py-2.5 rounded-2xl flex items-center gap-3 text-left transition active:scale-[0.99] ${active ? 'bg-white/[0.09] border border-white/[0.08]' : 'hover:bg-white/[0.04] border border-transparent'}`;
+        btn.innerHTML = `
+          <div class="w-11 h-11 rounded-full flex items-center justify-center text-xl shrink-0 shadow-inner" style="background:${p.color || COLORS[0]}">${escapeHtml(p.emoji || '💬')}</div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-sm font-semibold text-white truncate">${escapeHtml(p.name)}</span>
+                ${p.isDemo ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">DEMO</span>' : ''}
+              </div>
+              <span class="text-[10px] text-zinc-500 shrink-0">${lastMsg ? formatTime(lastMsg.ts) : ''}</span>
+            </div>
+            <p class="text-xs text-zinc-400 truncate mt-0.5">${escapeHtml(preview)}</p>
+          </div>
+        `;
+        btn.addEventListener('click', () => selectPersona(p.id));
+        list.appendChild(btn);
+      });
+    }
+
+    function getActivePersona() {
+      return state.personas.find((p) => p.id === state.activeId) || null;
+    }
+
+    function selectPersona(id) {
+      const wasHidden = $('chat-pane').classList.contains('hidden');
+      state.activeId = id;
+      renderPersonaList();
+      renderActiveChat();
+
+      if (window.innerWidth < 768) {
+        $('sidebar').classList.add('hidden');
+        $('chat-pane').classList.remove('hidden');
+        $('chat-pane').classList.add('flex');
+        if (wasHidden) pushNavState('chat');
+      }
+    }
+
+    function goBackMobile(fromPopState = false) {
+      $('sidebar').classList.remove('hidden');
+      $('chat-pane').classList.add('hidden');
+      $('chat-pane').classList.remove('flex');
+      if (!fromPopState && !isPopStateActive) {
+        try {
+          if (history.state && history.state.echodm === 'chat') {
+            isPopStateActive = true;
+            history.back();
+            setTimeout(() => { isPopStateActive = false; }, 120);
+          }
+        } catch { /* ignore */ }
+      }
+    }
+
+    function renderActiveChat() {
+      const p = getActivePersona();
+      if (!p) {
+        $('empty-state').classList.remove('hidden');
+        $('active-chat').classList.add('hidden');
+        $('active-chat').classList.remove('flex');
+        return;
+      }
+
+      $('empty-state').classList.add('hidden');
+      $('active-chat').classList.remove('hidden');
+      $('active-chat').classList.add('flex');
+
+      $('chat-avatar').style.background = p.color || COLORS[0];
+      $('chat-avatar').textContent = p.emoji || '💬';
+      $('chat-name').textContent = p.name;
+      $('chat-badge').classList.toggle('hidden', !p.isDemo);
+
+      const t = I18N[state.settings.lang];
+      $('chat-status').textContent = state.isGenerating
+        ? t.typing
+        : (p.isDemo && !state.settings.apiKey ? t.onlineDemo : t.online);
+
+      const box = $('messages-container');
+      box.innerHTML = '';
+
+      (p.chatHistory || []).forEach((m) => {
+        const isUser = m.role === 'user';
+        const row = document.createElement('div');
+        row.className = `flex ${isUser ? 'justify-end' : 'justify-start'} animate-fade-up`;
+        const bubbleClass = isUser
+          ? 'gradient-brand text-white rounded-2xl rounded-br-sm'
+          : 'bg-elevated border border-white/[0.07] text-zinc-100 rounded-2xl rounded-bl-sm';
+        row.innerHTML = `
+          <div class="max-w-[82%] sm:max-w-[70%] px-3.5 py-2.5 shadow-sm ${bubbleClass}">
+            <p class="text-[14px] leading-snug whitespace-pre-wrap break-words selectable-text">${escapeHtml(m.text)}</p>
+            <div class="text-[10px] mt-1 no-select ${isUser ? 'text-white/75 text-right' : 'text-zinc-500'}">${formatTime(m.ts)}</div>
+          </div>
+        `;
+        box.appendChild(row);
+      });
+
+      if (state.isGenerating) {
+        const typing = document.createElement('div');
+        typing.className = 'flex justify-start animate-fade-up';
+        typing.innerHTML = `
+          <div class="bg-elevated border border-white/[0.07] rounded-2xl rounded-bl-sm px-4 py-3 flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-zinc-400 typing-dot"></span>
+            <span class="w-1.5 h-1.5 rounded-full bg-zinc-400 typing-dot"></span>
+            <span class="w-1.5 h-1.5 rounded-full bg-zinc-400 typing-dot"></span>
+          </div>
+        `;
+        box.appendChild(typing);
+      }
+
+      const chipsWrap = $('quick-chips');
+      if ((p.chatHistory || []).length <= 2) {
+        const starters = state.settings.lang === 'tr'
+          ? ['naber', 'akşam napıyoz', 'bişey sorcam']
+          : ["what's up", 'wyd tonight', 'quick question'];
+        chipsWrap.innerHTML = '';
+        starters.forEach((s) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'px-3 py-1.5 rounded-full bg-elevated hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-300 whitespace-nowrap transition active:scale-95';
+          btn.textContent = s;
+          btn.addEventListener('click', () => {
+            $('chat-input').value = s;
+            handleSendMessage();
+          });
+          chipsWrap.appendChild(btn);
+        });
+      } else {
+        chipsWrap.innerHTML = '';
+      }
+
+      requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+    }
+
+    // =========================================================================
+    // Message Sending Flow
+    // =========================================================================
+    async function handleSendMessage(e) {
+      if (e) e.preventDefault();
+      if (state.isGenerating) return;
+      const p = getActivePersona();
+      if (!p) return;
+
+      const input = $('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      input.value = '';
+      input.style.height = 'auto';
+
+      p.chatHistory = p.chatHistory || [];
+      p.chatHistory.push({ id: 'u-' + Date.now(), role: 'user', text, ts: Date.now() });
+      await dbPutPersona(p);
+
+      state.isGenerating = true;
+      renderActiveChat();
+      renderPersonaList();
+
+      try {
+        let replyText = '';
+        if (!state.settings.apiKey || !state.settings.apiKey.trim()) {
+          await new Promise((r) => setTimeout(r, 650));
+          replyText = smartDemoReply(p, text);
+        } else {
+          const relevant = retrieveRelevantPairs(p, text, 6);
+          const ragBlock = relevant.length
+            ? `\n\nŞu anki mesaja benzer geçmiş gerçek diyaloglar (hafızan):\n` + relevant.map((pair) => `Kullanıcı: ${pair.user}\nSen: ${pair.friend}`).join('\n---\n')
+            : '';
+
+          const fullSystem = (p.systemPrompt || '') + buildReplyModeRule() + ragBlock;
+          const recentHistory = p.chatHistory.slice(-16).map((m) => ({
+            role: m.role === 'user' ? 'user' : 'model',
+            parts: [{ text: m.text }]
+          }));
+
+          replyText = await callGeminiAPI({
+            systemPrompt: fullSystem,
+            contents: recentHistory,
+            temperature: state.settings.temperature,
+            maxTokens: state.settings.replyMode === 'short' ? 140 : 400
+          });
+        }
+
+        p.chatHistory.push({ id: 'm-' + Date.now(), role: 'model', text: replyText, ts: Date.now() });
+        await dbPutPersona(p);
+      } catch (err) {
+        showToast(state.settings.lang === 'tr' ? `API Hatası: ${err.message}` : `API Error: ${err.message}`, 'error');
+      } finally {
+        state.isGenerating = false;
+        renderActiveChat();
+        renderPersonaList();
+      }
+    }
+
+    // =========================================================================
+    // Instagram File Upload Handler
+    // =========================================================================
+    async function handleFiles(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f.name.endsWith('.json'));
+      if (!files.length) {
+        showToast(state.settings.lang === 'tr' ? 'Lütfen .json dosyası seç.' : 'Please select .json file(s).', 'error');
+        return;
+      }
+
+      let combinedMsgs = [];
+      const participantSet = new Set();
+
+      for (const file of files) {
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (Array.isArray(data.participants)) {
+            data.participants.forEach((pt) => {
+              if (pt && pt.name) participantSet.add(fixInstagramEncoding(pt.name));
+            });
+          }
+          if (Array.isArray(data.messages)) {
+            data.messages.forEach((m) => {
+              const sender = fixInstagramEncoding(m.sender_name || '');
+              const content = fixInstagramEncoding(m.content || '');
+              if (sender && content && !isSystemNoise(content)) {
+                combinedMsgs.push({ sender, text: content, ts: m.timestamp_ms || 0 });
+                participantSet.add(sender);
+              }
+            });
+          }
+        } catch {
+          showToast(`${file.name} okunamadı.`, 'error');
+        }
+      }
+
+      if (!combinedMsgs.length) {
+        showToast(state.settings.lang === 'tr' ? 'Geçerli Instagram mesajı bulunamadı.' : 'No valid Instagram messages found.', 'error');
+        return;
+      }
+
+      combinedMsgs.sort((a, b) => a.ts - b.ts);
+      const participants = Array.from(participantSet);
+
+      state.newDraft.parsedMessages = combinedMsgs;
+      state.newDraft.participants = participants;
+
+      const sel = $('select-friend');
+      sel.innerHTML = '';
+      participants.forEach((name) => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      });
+
+      $('parse-result').classList.remove('hidden');
+      $('parse-summary').textContent = state.settings.lang === 'tr'
+        ? `${files.length} dosya okundu · ${combinedMsgs.length} temiz mesaj bulundu.`
+        : `Parsed ${files.length} file(s) · ${combinedMsgs.length} clean messages found.`;
+
+      $('btn-ai-analyze').classList.toggle('hidden', !state.settings.apiKey);
+      updateNewDraftAnalysis();
+    }
+
+    function updateNewDraftAnalysis() {
+      const friendName = $('select-friend').value;
+      if (!friendName || !state.newDraft.parsedMessages.length) return;
+      state.newDraft.friendName = friendName;
+      const result = analyzeConversation(state.newDraft.parsedMessages, friendName);
+      state.newDraft.stats = result.stats;
+      state.newDraft.rawPairs = result.rawPairs;
+
+      if (!$('new-name').value.trim()) $('new-name').value = friendName;
+      $('new-system-prompt').value = result.prompt;
+      renderStatsGrid('stats-grid', 'dna-badges', result.stats);
+    }
+
+    // =========================================================================
+    // Backup / Restore
+    // =========================================================================
+    function exportBackup() {
+      const payload = { version: 2, exportedAt: Date.now(), personas: state.personas };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `echodm-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(state.settings.lang === 'tr' ? 'Yedek dosyası indirildi.' : 'Backup downloaded.', 'success');
+    }
+
+    async function importBackup(file) {
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (!Array.isArray(data.personas)) throw new Error('Invalid format');
+        for (const p of data.personas) {
+          if (p && p.id && p.name) {
+            await dbPutPersona(p);
+            const idx = state.personas.findIndex((x) => x.id === p.id);
+            if (idx >= 0) state.personas[idx] = p;
+            else state.personas.push(p);
+          }
+        }
+        renderPersonaList();
+        showToast(state.settings.lang === 'tr' ? 'Yedek başarıyla yüklendi.' : 'Backup restored.', 'success');
+      } catch {
+        showToast(state.settings.lang === 'tr' ? 'Geçersiz yedek dosyası.' : 'Invalid backup file.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // Event Listeners & Init
+    // =========================================================================
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = $('btn-pwa-install');
+      if (btn) btn.classList.remove('hidden');
+    });
+
+    function bindEvents() {
+      document.querySelectorAll('[data-close]').forEach((btn) => {
+        btn.addEventListener('click', () => closeModal(btn.dataset.close));
+      });
+      ['modal-new', 'modal-profile', 'modal-settings'].forEach((id) => {
+        $(id).addEventListener('click', (e) => { if (e.target.id === id) closeModal(id); });
+      });
+
+      $('confirm-cancel').addEventListener('click', () => {
+        const res = confirmResolver;
+        confirmResolver = null;
+        closeModal('modal-confirm');
+        res?.(false);
+      });
+      $('confirm-ok').addEventListener('click', () => {
+        const res = confirmResolver;
+        confirmResolver = null;
+        closeModal('modal-confirm');
+        res?.(true);
+      });
+
+      // Open New Persona modal
+      const openNew = () => {
+        const defaultEm = ['😎', '⚡', '🔥', '🎧', '🌙', '☕', '💜'][Math.floor(Math.random() * 7)];
+        state.newDraft = {
+          emoji: defaultEm,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          parsedMessages: [],
+          participants: [],
+          friendName: '',
+          stats: null,
+          rawPairs: []
+        };
+        $('ig-file-input').value = '';
+        $('parse-result').classList.add('hidden');
+        $('btn-ai-analyze').classList.add('hidden');
+        $('new-name').value = '';
+        $('new-emoji-display').textContent = defaultEm;
+        $('new-emoji-custom').value = '';
+        $('emoji-picker-panel-new').classList.add('hidden');
+        $('new-system-prompt').value = '';
+        renderColorPicker();
+        renderEmojiPicker('new');
+        openModal('modal-new');
+      };
+      $('btn-open-new').addEventListener('click', openNew);
+      $('btn-empty-new').addEventListener('click', openNew);
+
+      // Emoji picker toggles
+      $('btn-toggle-emoji-new').addEventListener('click', () => {
+        $('emoji-picker-panel-new').classList.toggle('hidden');
+        renderEmojiPicker('new');
+      });
+      $('new-emoji-custom').addEventListener('input', (e) => {
+        const v = e.target.value.trim();
+        if (v) {
+          state.newDraft.emoji = v;
+          $('new-emoji-display').textContent = v;
+        }
+      });
+      $('btn-toggle-emoji-prof').addEventListener('click', () => {
+        $('emoji-picker-panel-prof').classList.toggle('hidden');
+        renderEmojiPicker('prof');
+      });
+
+      // Open Settings modal
+      const openSet = () => {
+        $('set-api-key').value = state.settings.apiKey || '';
+        populateModelSelect(state.settings.availableModels, state.settings.model);
+        $('set-reply-mode').value = state.settings.replyMode;
+        $('set-temp').value = state.settings.temperature;
+        $('temp-val').textContent = state.settings.temperature;
+        $('model-fetch-status').textContent = state.settings.availableModels.length > DEFAULT_MODELS.length
+          ? (state.settings.lang === 'tr' ? `${state.settings.availableModels.length} metin modeli kayıtlı.` : `${state.settings.availableModels.length} text models loaded.`)
+          : '';
+        applyI18n();
+        openModal('modal-settings');
+      };
+      $('btn-open-settings').addEventListener('click', openSet);
+      $('btn-banner-settings').addEventListener('click', openSet);
+      $('btn-empty-settings').addEventListener('click', openSet);
+
+      // Fetch Models from Gemini API
+      $('btn-fetch-models').addEventListener('click', async () => {
+        const key = $('set-api-key').value.trim();
+        if (!key) {
+          showToast(state.settings.lang === 'tr' ? 'Önce Gemini API anahtarını gir.' : 'Enter your Gemini API key first.', 'error');
+          return;
+        }
+        const icon = $('icon-fetch-models');
+        icon.classList.add('animate-spin-fast');
+        $('model-fetch-status').textContent = state.settings.lang === 'tr' ? 'Modeller çekiliyor...' : 'Fetching models...';
+        try {
+          const models = await fetchGeminiModelsFromAPI(key);
+          state.settings.availableModels = models;
+          const prev = $('set-model').value || state.settings.model;
+          populateModelSelect(models, prev);
+          state.settings.model = $('set-model').value;
+          saveSettingsLocal();
+          $('model-fetch-status').textContent = state.settings.lang === 'tr'
+            ? `${models.length} adet metin modeli API'den yüklendi.`
+            : `Loaded ${models.length} text models from API.`;
+          showToast(state.settings.lang === 'tr' ? 'Modeller güncellendi!' : 'Models updated!', 'success');
+        } catch (err) {
+          $('model-fetch-status').textContent = err.message;
+          showToast(err.message, 'error');
+        } finally {
+          icon.classList.remove('animate-spin-fast');
+        }
+      });
+
+      // Language buttons
+      document.querySelectorAll('.lang-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.settings.lang = btn.dataset.lang;
+          saveSettingsLocal();
+          applyI18n();
+          renderPersonaList();
+          renderActiveChat();
+        });
+      });
+
+      $('btn-toggle-key').addEventListener('click', () => {
+        const inp = $('set-api-key');
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+      $('set-temp').addEventListener('input', (e) => { $('temp-val').textContent = e.target.value; });
+
+      $('btn-save-settings').addEventListener('click', () => {
+        state.settings.apiKey = $('set-api-key').value.trim();
+        state.settings.model = $('set-model').value;
+        state.settings.replyMode = $('set-reply-mode').value;
+        state.settings.temperature = parseFloat($('set-temp').value) || 0.9;
+        saveSettingsLocal();
+        updateApiBanner();
+        renderActiveChat();
+        closeModal('modal-settings');
+        showToast(state.settings.lang === 'tr' ? 'Ayarlar kaydedildi.' : 'Settings saved.', 'success');
+      });
+
+      $('btn-test-api').addEventListener('click', async () => {
+        const key = $('set-api-key').value.trim();
+        if (!key) {
+          showToast(state.settings.lang === 'tr' ? 'Önce API anahtarı gir.' : 'Enter an API key first.', 'error');
+          return;
+        }
+        const prevKey = state.settings.apiKey;
+        const prevModel = state.settings.model;
+        state.settings.apiKey = key;
+        state.settings.model = $('set-model').value;
+        try {
+          const out = await callGeminiAPI({
+            contents: [{ role: 'user', parts: [{ text: 'Sadece "OK" yaz.' }] }],
+            maxTokens: 10
+          });
+          showToast(state.settings.lang === 'tr' ? `Bağlantı başarılı (${out.slice(0, 10)})` : `Connected (${out.slice(0, 10)})`, 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          state.settings.apiKey = prevKey;
+          state.settings.model = prevModel;
+        }
+      });
+
+      $('btn-pwa-install').addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        $('btn-pwa-install').classList.add('hidden');
+      });
+
+      $('btn-wipe-all').addEventListener('click', async () => {
+        const ok = await askConfirm(
+          state.settings.lang === 'tr' ? 'Tüm veriler silinsin mi?' : 'Wipe all local data?',
+          state.settings.lang === 'tr' ? 'Kaydedilen tüm kişiler ve sohbet geçmişi bu cihazdan kalıcı olarak silinecek.' : 'All personas and chat history will be permanently removed from this device.',
+          state.settings.lang === 'tr' ? 'Hepsini Sil' : 'Delete All'
+        );
+        if (!ok) return;
+        await dbClearPersonas();
+        state.personas = [structuredClone(DEMO_PERSONA)];
+        await dbPutPersona(state.personas[0]);
+        state.activeId = state.personas[0].id;
+        closeModal('modal-settings');
+        renderPersonaList();
+        renderActiveChat();
+        showToast(state.settings.lang === 'tr' ? 'Tüm veriler temizlendi.' : 'All data cleared.', 'success');
+      });
+
+      // File Dropzone
+      const dropzone = $('dropzone');
+      const fileInp = $('ig-file-input');
+      dropzone.addEventListener('click', () => fileInp.click());
+      fileInp.addEventListener('change', (e) => handleFiles(e.target.files));
+      dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('border-purple-500'); });
+      dropzone.addEventListener('dragleave', () => dropzone.classList.remove('border-purple-500'));
+      dropzone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('border-purple-500');
+        handleFiles(e.dataTransfer.files);
+      });
+
+      $('select-friend').addEventListener('change', updateNewDraftAnalysis);
+
+      // Deep AI Analysis in New Persona modal
+      $('btn-ai-analyze').addEventListener('click', async () => {
+        if (!state.settings.apiKey) return;
+        const btn = $('btn-ai-analyze');
+        btn.disabled = true;
+        showToast(state.settings.lang === 'tr' ? 'Gemini derin kişilik analizi yapıyor...' : 'Running deep analysis with Gemini...');
+        try {
+          const deep = await generateDeepPersonaPrompt(
+            state.newDraft.friendName,
+            state.newDraft.rawPairs,
+            state.newDraft.stats,
+            $('new-system-prompt').value
+          );
+          $('new-system-prompt').value = deep;
+          showToast(state.settings.lang === 'tr' ? 'Detaylı karakter kartı hazır!' : 'Detailed persona card ready!', 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      // Save New Persona
+      $('btn-save-persona').addEventListener('click', async () => {
+        const name = $('new-name').value.trim();
+        if (!name) {
+          showToast(state.settings.lang === 'tr' ? 'Lütfen bir isim gir.' : 'Please enter a name.', 'error');
+          return;
+        }
+        const persona = {
+          id: 'p-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+          name,
+          emoji: state.newDraft.emoji || '💬',
+          color: state.newDraft.color,
+          isDemo: false,
+          createdAt: Date.now(),
+          stats: state.newDraft.stats || { totalMsgs: 0, friendMsgs: 0, avgWords: 0, topEmojis: [] },
+          systemPrompt: $('new-system-prompt').value.trim() || `Sen kullanıcının arkadaşı ${name}'sin. Doğal, samimi ve kısa DM mesajları yaz. Asistan gibi konuşma.`,
+          rawPairs: state.newDraft.rawPairs || [],
+          chatHistory: []
+        };
+        state.personas.unshift(persona);
+        await dbPutPersona(persona);
+        closeModal('modal-new');
+        selectPersona(persona.id);
+        showToast(state.settings.lang === 'tr' ? `${name} oluşturuldu!` : `${name} created!`, 'success');
+      });
+
+      // Profile Modal
+      $('btn-open-profile').addEventListener('click', () => {
+        const p = getActivePersona();
+        if (!p) return;
+        state.profEmoji = p.emoji || '💬';
+        $('btn-toggle-emoji-prof').style.background = p.color || COLORS[0];
+        $('prof-emoji-display').textContent = state.profEmoji;
+        $('emoji-picker-panel-prof').classList.add('hidden');
+        $('prof-name').value = p.name;
+        $('prof-prompt').value = p.systemPrompt || '';
+        renderStatsGrid('prof-stats', 'prof-dna-badges', p.stats);
+        renderEmojiPicker('prof');
+        $('btn-prof-ai-refine').classList.toggle('hidden', !(state.settings.apiKey && (p.rawPairs || []).length));
+        openModal('modal-profile');
+      });
+
+      $('btn-prof-ai-refine').addEventListener('click', async () => {
+        const p = getActivePersona();
+        if (!p || !state.settings.apiKey) return;
+        showToast(state.settings.lang === 'tr' ? 'Gemini derin analizle yeniliyor...' : 'Refining with Gemini...');
+        try {
+          const deep = await generateDeepPersonaPrompt(p.name, p.rawPairs, p.stats, $('prof-prompt').value);
+          $('prof-prompt').value = deep;
+          showToast(state.settings.lang === 'tr' ? 'Güncellendi!' : 'Updated!', 'success');
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+
+      $('btn-update-persona').addEventListener('click', async () => {
+        const p = getActivePersona();
+        if (!p) return;
+        p.name = $('prof-name').value.trim() || p.name;
+        p.emoji = state.profEmoji || p.emoji;
+        p.systemPrompt = $('prof-prompt').value.trim();
+        await dbPutPersona(p);
+        closeModal('modal-profile');
+        renderPersonaList();
+        renderActiveChat();
+        showToast(state.settings.lang === 'tr' ? 'Karakter kartı güncellendi.' : 'Persona updated.', 'success');
+      });
+
+      $('btn-delete-persona').addEventListener('click', async () => {
+        const p = getActivePersona();
+        if (!p) return;
+        const ok = await askConfirm(
+          state.settings.lang === 'tr' ? `${p.name} silinsin mi?` : `Delete ${p.name}?`,
+          state.settings.lang === 'tr' ? 'Bu kişinin sohbeti ve yerel karakter kartı silinecek.' : 'This persona and chat history will be removed.',
+          state.settings.lang === 'tr' ? 'Sil' : 'Delete'
+        );
+        if (!ok) return;
+        await dbDeletePersona(p.id);
+        state.personas = state.personas.filter((x) => x.id !== p.id);
+        state.activeId = state.personas.length ? state.personas[0].id : null;
+        closeModal('modal-profile');
+        renderPersonaList();
+        renderActiveChat();
+        if (window.innerWidth < 768) goBackMobile();
+        showToast(state.settings.lang === 'tr' ? 'Kişi silindi.' : 'Persona deleted.', 'success');
+      });
+
+      $('btn-clear-chat').addEventListener('click', async () => {
+        const p = getActivePersona();
+        if (!p || !p.chatHistory?.length) return;
+        const ok = await askConfirm(
+          state.settings.lang === 'tr' ? 'Sohbet temizlensin mi?' : 'Clear conversation?',
+          state.settings.lang === 'tr' ? 'Mesaj geçmişi silinir, karakter kartı korunur.' : 'Messages are cleared while keeping the persona card.',
+          state.settings.lang === 'tr' ? 'Temizle' : 'Clear'
+        );
+        if (!ok) return;
+        p.chatHistory = [];
+        await dbPutPersona(p);
+        renderActiveChat();
+        renderPersonaList();
+      });
+
+      $('btn-back-mobile').addEventListener('click', () => goBackMobile(false));
+      $('search-input').addEventListener('input', renderPersonaList);
+      $('btn-export-backup').addEventListener('click', exportBackup);
+      $('input-import-backup').addEventListener('change', (e) => {
+        importBackup(e.target.files[0]);
+        e.target.value = '';
+      });
+
+      $('chat-form').addEventListener('submit', handleSendMessage);
+      $('chat-input').addEventListener('input', (e) => {
+        e.target.style.height = 'auto';
+        e.target.style.height = Math.min(e.target.scrollHeight, 112) + 'px';
+      });
+      $('chat-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 768) {
+          e.preventDefault();
+          handleSendMessage();
+        }
+      });
+
+      window.addEventListener('resize', () => {
+        if (window.innerWidth >= 768) {
+          $('sidebar').classList.remove('hidden');
+          $('chat-pane').classList.remove('hidden');
+          $('chat-pane').classList.add('flex');
+        }
+      });
+    }
+
+    async function init() {
+      loadSettingsLocal();
+      populateModelSelect(state.settings.availableModels, state.settings.model);
+      applyI18n();
+      updateApiBanner();
+      bindEvents();
+
+      const saved = await dbGetAllPersonas();
+      if (saved && saved.length) {
+        state.personas = saved;
+      } else {
+        state.personas = [structuredClone(DEMO_PERSONA)];
+        await dbPutPersona(state.personas[0]);
+      }
+
+      if (window.innerWidth >= 768 && state.personas.length) {
+        state.activeId = state.personas[0].id;
+      }
+
+      renderPersonaList();
+      renderActiveChat();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      init();
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    });
+  </script>
+</body>
+</html>
