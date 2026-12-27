@@ -71,7 +71,7 @@
 
     .safe-top { padding-top: max(env(safe-area-inset-top), 0px); }
     .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 10px); }
-    .app-height { height: 100vh; height: 100dvh; }
+    .app-height { height: 100vh; height: 100dvh; height: var(--vvh, 100dvh); }
     .gradient-brand {
       background: linear-gradient(135deg, #8B5CF6 0%, #D946EF 50%, #EC4899 100%);
     }
@@ -176,7 +176,7 @@
     </aside>
 
     <!-- RIGHT MAIN PANE (Chat Room / Empty State) -->
-    <main id="chat-pane" class="hidden md:flex flex-1 h-full flex-col bg-bg relative min-w-0">
+    <main id="chat-pane" class="hidden md:flex flex-1 h-full min-h-0 flex-col bg-bg relative min-w-0 overflow-hidden">
 
       <!-- Empty State -->
       <div id="empty-state" class="flex-1 flex flex-col items-center justify-center p-6 text-center">
@@ -200,7 +200,7 @@
       </div>
 
       <!-- Active Chat Container -->
-      <div id="active-chat" class="hidden flex-col h-full w-full">
+      <div id="active-chat" class="hidden flex-col h-full min-h-0 w-full relative overflow-hidden">
         <header class="safe-top glass px-3 py-2.5 border-b border-white/[0.07] flex items-center justify-between gap-2 shrink-0 z-10">
           <div class="flex items-center gap-2.5 min-w-0">
             <button id="btn-back-mobile" type="button" class="md:hidden w-9 h-9 rounded-xl bg-white/[0.06] flex items-center justify-center text-zinc-200 active:scale-95 shrink-0">
@@ -226,7 +226,13 @@
         </header>
 
         <!-- Messages Feed -->
-        <div id="messages-container" class="flex-1 overflow-y-auto chat-scroll px-3 sm:px-5 py-4 space-y-2.5"></div>
+        <div id="messages-container" class="flex-1 min-h-0 overflow-y-auto overscroll-contain chat-scroll px-3 sm:px-5 py-4 space-y-2.5"></div>
+
+        <!-- Floating Scroll-to-Bottom Button -->
+        <button id="btn-scroll-bottom" type="button" class="hidden absolute right-4 bottom-24 z-20 w-10 h-10 rounded-full bg-elevated/95 border border-white/[0.14] text-zinc-100 shadow-xl backdrop-blur flex items-center justify-center hover:bg-purple-600/80 transition active:scale-95" title="En alta in" aria-label="En alta in">
+          <i data-lucide="chevron-down" class="w-5 h-5"></i>
+          <span id="scroll-bottom-dot" class="hidden absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-pink-400"></span>
+        </button>
 
         <!-- Quick Starter Chips -->
         <div id="quick-chips" class="px-3 pb-2 flex gap-2 overflow-x-auto no-scrollbar shrink-0 max-w-4xl w-full mx-auto"></div>
@@ -271,11 +277,14 @@
 
           <!-- Parsed Info Section -->
           <div id="parse-result" class="hidden space-y-3.5">
-            <div class="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3 flex items-center gap-2.5">
-              <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0"></i>
-              <div class="text-xs text-emerald-200 min-w-0">
-                <span id="parse-summary" class="font-semibold"></span>
+            <div class="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3 space-y-2">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+                <div class="text-xs text-emerald-200 min-w-0">
+                  <span id="parse-summary" class="font-semibold"></span>
+                </div>
               </div>
+              <div id="parse-report" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px] text-zinc-300"></div>
             </div>
 
             <div>
@@ -840,28 +849,93 @@ Kurallar:
     // Instagram JSON Parsing & Deep Personality DNA Analyzer
     // =========================================================================
     function fixInstagramEncoding(str) {
-      if (typeof str !== 'string') return '';
+      if (typeof str !== 'string' || !str) return '';
+      // Avoid touching already-decoded unicode strings (emojis or Turkish chars > 255)
+      let allLatin1 = true;
+      let hasMojibakeHint = false;
+      for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        if (code > 255) { allLatin1 = false; break; }
+        if (code === 0xC3 || code === 0xC4 || code === 0xC5 || code === 0xF0 || code === 0xE2 || code === 0xC2) {
+          hasMojibakeHint = true;
+        }
+      }
+      if (!allLatin1 || !hasMojibakeHint) return str;
       try {
         const bytes = new Uint8Array(str.length);
-        for (let i = 0; i < str.length; i++) {
-          const code = str.charCodeAt(i);
-          if (code > 255) return str;
-          bytes[i] = code;
-        }
+        for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
         return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
       } catch { return str; }
     }
 
+    function classifyInstagramEntry(rawMsg, sender, text) {
+      if (!sender) return 'empty';
+      if (/^meta\s*ai$/i.test(sender.trim())) return 'meta_ai';
+      if (typeof rawMsg.call_duration === 'number') return 'call';
+
+      const t = (text || '').trim();
+      if (!t) {
+        if (Array.isArray(rawMsg.photos) && rawMsg.photos.length) return 'media_photo';
+        if (Array.isArray(rawMsg.videos) && rawMsg.videos.length) return 'media_video';
+        if (Array.isArray(rawMsg.audio_files) && rawMsg.audio_files.length) return 'media_audio';
+        if (Array.isArray(rawMsg.gifs) && rawMsg.gifs.length) return 'media_gif';
+        if (rawMsg.share && typeof rawMsg.share === 'object') return 'media_share';
+        return 'empty';
+      }
+
+      const low = t.toLowerCase();
+      // Reaction notifications (EN & TR)
+      if (
+        /^reacted\s+.+\s+to your message/i.test(t) ||
+        /^mesajına\s+.+\s+ifadesini bıraktı/i.test(t) ||
+        /^(liked a message|bir mesajı beğendi|mesaja ifade bıraktı)\.?$/i.test(t)
+      ) return 'reaction_notice';
+
+      // Attachment / share placeholders (with any sender name prefix)
+      if (
+        /(bir dosya eki gönderdi(n)?|bir ek gönderdi(n)?|sent an attachment|shared a (story|post|reel|link|clip)|bir (hikaye|gönderi|reel|klip|bağlantı) paylaştı|hikayesini paylaştı)\.?$/i.test(t)
+      ) return 'attachment_notice';
+
+      // Call logs (EN & TR, with any sender prefix)
+      if (
+        /(audio call ended|video call ended|started an audio call|started a video call|you started an (audio|video) call|missed (an )?(audio|video) call|sesli arama|görüntülü arama|cevapsız arama)/i.test(t)
+      ) return 'call';
+
+      // Meta AI disclaimers & direct @Meta AI prompts
+      if (/mesajlar yapay zeka tarafından oluşturulur|messages are generated by ai/i.test(t)) return 'meta_ai';
+      if (/^@meta\s*ai\b/i.test(t)) return 'meta_ai';
+
+      // App update / doodle / sticker / theme / album / nickname / unsent / group notices
+      if (
+        /update your app to view|sent a doodle|added a sticker to your message|changed the theme to|temayı .+ olarak değiştirdi|started a shared album|ortak albüm|set the nickname|takma adını|changed the group photo|disappearing messages|kaybolan mesajlar|unsent a message|mesajın gönderimini geri aldı|named the group|grubu adlandırdı|created a poll|anket oluşturdu/i.test(low)
+      ) return 'system_notice';
+
+      return 'keep';
+    }
+
     function isSystemNoise(text) {
-      if (!text || !text.trim()) return true;
-      const t = text.trim().toLowerCase();
-      const patterns = [
-        'liked a message', 'reacted ', 'sent an attachment', 'shared a story',
-        'video call', 'audio call', 'missed video', 'missed audio',
-        'bir mesajı beğendi', 'mesaja ifade bıraktı', 'bir ek gönderdi',
-        'hikayesini paylaştı', 'bir reel paylaştı', 'görüntülü arama', 'sesli arama'
-      ];
-      return patterns.some((p) => t.startsWith(p) || t === p);
+      return classifyInstagramEntry({}, 'user', text) !== 'keep';
+    }
+
+    function cleanInstagramText(rawText) {
+      let s = (rawText || '').replace(/\r\n/g, '\n').replace(/[\u200B-\u200D\uFEFF]/g, '');
+      let edited = false;
+      let maskedPhones = 0;
+      let hadUrl = false;
+
+      if (/\s*\((edited|düzenlendi)\)\s*$/i.test(s)) {
+        s = s.replace(/\s*\((edited|düzenlendi)\)\s*$/i, '');
+        edited = true;
+      }
+      // Mask Turkish / international phone-like numbers
+      s = s.replace(/(?:\+?90[\s\-]?)?(?:\(?0?5\d{2}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2})/g, () => {
+        maskedPhones++;
+        return '[TEL]';
+      });
+      // Detect URLs (keep message readable, strip bare URLs only during word analysis)
+      if (/https?:\/\//i.test(s)) hadUrl = true;
+      s = s.replace(/[ \t]{2,}/g, ' ').trim();
+      return { text: s, edited, maskedPhones, hadUrl };
     }
 
     function extractEmojis(text) {
@@ -923,8 +997,10 @@ Kurallar:
 
       friendMsgs.forEach((m) => {
         const t = m.text.trim();
-        const low = t.toLowerCase();
-        const words = t.split(/\s+/).filter(Boolean);
+        const textNoUrl = t.replace(/https?:\/\/\S+/gi, ' ').replace(/\[TEL\]/g, ' ').trim();
+        if (!textNoUrl && !extractEmojis(t).length) return;
+        const low = textNoUrl.toLowerCase();
+        const words = textNoUrl.split(/\s+/).filter(Boolean);
         wordSum += words.length;
         if (words.length <= 3) shortCount++;
         if (t === low && /[a-zçğıöşü]/.test(t)) lowerCount++;
@@ -1519,7 +1595,48 @@ ${sampleText}`;
       }
     }
 
-    function renderActiveChat() {
+    let chatAutoStick = true;
+
+    function isChatNearBottom(threshold = 90) {
+      const box = $('messages-container');
+      if (!box) return true;
+      return (box.scrollHeight - box.scrollTop - box.clientHeight) <= threshold;
+    }
+
+    function updateScrollBottomBtn(showUnread = false) {
+      const btn = $('btn-scroll-bottom');
+      const dot = $('scroll-bottom-dot');
+      if (!btn) return;
+      const far = !isChatNearBottom(120);
+      btn.classList.toggle('hidden', !far);
+      if (dot) {
+        if (!far) dot.classList.add('hidden');
+        else if (showUnread) dot.classList.remove('hidden');
+      }
+    }
+
+    function scrollChatToBottom(smooth = false) {
+      const box = $('messages-container');
+      if (!box) return;
+      const run = () => {
+        if (smooth && typeof box.scrollTo === 'function') {
+          box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+        } else {
+          box.scrollTop = box.scrollHeight;
+        }
+        updateScrollBottomBtn(false);
+      };
+      run();
+      requestAnimationFrame(() => {
+        run();
+        requestAnimationFrame(run);
+      });
+      setTimeout(run, 80);
+    }
+
+    function renderActiveChat(options = {}) {
+      const forceScroll = options.forceScroll !== false;
+      const animateLast = Boolean(options.animateLast);
       const p = getActivePersona();
       if (!p) {
         $('empty-state').classList.remove('hidden');
@@ -1528,6 +1645,7 @@ ${sampleText}`;
         return;
       }
 
+      const wasNearBottom = isChatNearBottom(120);
       $('empty-state').classList.add('hidden');
       $('active-chat').classList.remove('hidden');
       $('active-chat').classList.add('flex');
@@ -1543,12 +1661,15 @@ ${sampleText}`;
         : (p.isDemo && !state.settings.apiKey ? t.onlineDemo : t.online);
 
       const box = $('messages-container');
+      const prevScrollTop = box.scrollTop;
       box.innerHTML = '';
 
-      (p.chatHistory || []).forEach((m) => {
+      const history = p.chatHistory || [];
+      history.forEach((m, idx) => {
         const isUser = m.role === 'user';
         const row = document.createElement('div');
-        row.className = `flex ${isUser ? 'justify-end' : 'justify-start'} animate-fade-up`;
+        const shouldAnim = animateLast && idx === history.length - 1;
+        row.className = `flex ${isUser ? 'justify-end' : 'justify-start'}${shouldAnim ? ' animate-fade-up' : ''}`;
         const bubbleClass = isUser
           ? 'gradient-brand text-white rounded-2xl rounded-br-sm'
           : 'bg-elevated border border-white/[0.07] text-zinc-100 rounded-2xl rounded-bl-sm';
@@ -1595,7 +1716,13 @@ ${sampleText}`;
         chipsWrap.innerHTML = '';
       }
 
-      requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+      if (forceScroll || wasNearBottom || chatAutoStick) {
+        chatAutoStick = true;
+        scrollChatToBottom(false);
+      } else {
+        box.scrollTop = prevScrollTop;
+        updateScrollBottomBtn(true);
+      }
     }
 
     // =========================================================================
@@ -1619,7 +1746,8 @@ ${sampleText}`;
       await dbPutPersona(p);
 
       state.isGenerating = true;
-      renderActiveChat();
+      chatAutoStick = true;
+      renderActiveChat({ forceScroll: true, animateLast: true });
       renderPersonaList();
 
       try {
@@ -1653,7 +1781,7 @@ ${sampleText}`;
         showToast(state.settings.lang === 'tr' ? `API Hatası: ${err.message}` : `API Error: ${err.message}`, 'error');
       } finally {
         state.isGenerating = false;
-        renderActiveChat();
+        renderActiveChat({ forceScroll: false, animateLast: true });
         renderPersonaList();
       }
     }
@@ -1662,32 +1790,100 @@ ${sampleText}`;
     // Instagram File Upload Handler
     // =========================================================================
     async function handleFiles(fileList) {
-      const files = Array.from(fileList || []).filter((f) => f.name.endsWith('.json'));
+      const files = Array.from(fileList || []).filter((f) => f.name.toLowerCase().endsWith('.json'));
       if (!files.length) {
         showToast(state.settings.lang === 'tr' ? 'Lütfen .json dosyası seç.' : 'Please select .json file(s).', 'error');
         return;
       }
 
+      const rawSeen = new Set();
       let combinedMsgs = [];
       const participantSet = new Set();
+      const report = {
+        rawTotal: 0,
+        kept: 0,
+        duplicates: 0,
+        reactionNotices: 0,
+        attachmentNotices: 0,
+        calls: 0,
+        systemNotices: 0,
+        metaAi: 0,
+        editedCleaned: 0,
+        phonesMasked: 0,
+        urlsDetected: 0,
+        mediaPhoto: 0,
+        mediaVideo: 0,
+        mediaAudio: 0,
+        mediaShare: 0,
+        reactionsCaptured: 0,
+        stickerReactions: 0,
+        empty: 0
+      };
 
       for (const file of files) {
         try {
-          const text = await file.text();
-          const data = JSON.parse(text);
+          const rawText = await file.text();
+          const data = JSON.parse(rawText);
           if (Array.isArray(data.participants)) {
             data.participants.forEach((pt) => {
-              if (pt && pt.name) participantSet.add(fixInstagramEncoding(pt.name));
+              if (pt && pt.name) {
+                const pName = fixInstagramEncoding(pt.name).trim();
+                if (pName && !/^meta\s*ai$/i.test(pName)) participantSet.add(pName);
+              }
             });
           }
           if (Array.isArray(data.messages)) {
             data.messages.forEach((m) => {
-              const sender = fixInstagramEncoding(m.sender_name || '');
-              const content = fixInstagramEncoding(m.content || '');
-              if (sender && content && !isSystemNoise(content)) {
-                combinedMsgs.push({ sender, text: content, ts: m.timestamp_ms || 0 });
-                participantSet.add(sender);
+              if (!m || typeof m !== 'object') return;
+              report.rawTotal++;
+
+              // Count embedded reactions (skip empty sticker_reaction text)
+              if (Array.isArray(m.reactions)) {
+                m.reactions.forEach((r) => {
+                  if (!r) return;
+                  const rx = fixInstagramEncoding(r.reaction || '').trim();
+                  if (rx) report.reactionsCaptured++;
+                  else if (r.sticker_reaction) report.stickerReactions++;
+                });
               }
+
+              const sender = fixInstagramEncoding(m.sender_name || '').trim();
+              const decodedContent = fixInstagramEncoding(typeof m.content === 'string' ? m.content : '');
+              const kind = classifyInstagramEntry(m, sender, decodedContent);
+
+              if (kind !== 'keep') {
+                if (kind === 'reaction_notice') report.reactionNotices++;
+                else if (kind === 'attachment_notice') report.attachmentNotices++;
+                else if (kind === 'call') report.calls++;
+                else if (kind === 'system_notice') report.systemNotices++;
+                else if (kind === 'meta_ai') report.metaAi++;
+                else if (kind === 'media_photo') report.mediaPhoto++;
+                else if (kind === 'media_video') report.mediaVideo++;
+                else if (kind === 'media_audio') report.mediaAudio++;
+                else if (kind === 'media_share') report.mediaShare++;
+                else report.empty++;
+                return;
+              }
+
+              const cleaned = cleanInstagramText(decodedContent);
+              if (cleaned.edited) report.editedCleaned++;
+              if (cleaned.maskedPhones) report.phonesMasked += cleaned.maskedPhones;
+              if (cleaned.hadUrl) report.urlsDetected++;
+              if (!cleaned.text) {
+                report.empty++;
+                return;
+              }
+
+              const ts = Number(m.timestamp_ms) || 0;
+              const dedupeKey = `${ts}|${sender}|${cleaned.text}`;
+              if (rawSeen.has(dedupeKey)) {
+                report.duplicates++;
+                return;
+              }
+              rawSeen.add(dedupeKey);
+
+              combinedMsgs.push({ sender, text: cleaned.text, ts });
+              participantSet.add(sender);
             });
           }
         } catch {
@@ -1701,10 +1897,12 @@ ${sampleText}`;
       }
 
       combinedMsgs.sort((a, b) => a.ts - b.ts);
-      const participants = Array.from(participantSet);
+      report.kept = combinedMsgs.length;
+      const participants = Array.from(participantSet).filter((n) => !/^meta\s*ai$/i.test(n));
 
       state.newDraft.parsedMessages = combinedMsgs;
       state.newDraft.participants = participants;
+      state.newDraft.importReport = report;
 
       const sel = $('select-friend');
       sel.innerHTML = '';
@@ -1715,10 +1913,32 @@ ${sampleText}`;
         sel.appendChild(opt);
       });
 
+      const noiseTotal = report.reactionNotices + report.attachmentNotices + report.calls + report.systemNotices + report.metaAi;
+      const mediaTotal = report.mediaPhoto + report.mediaVideo + report.mediaAudio + report.mediaShare;
       $('parse-result').classList.remove('hidden');
       $('parse-summary').textContent = state.settings.lang === 'tr'
-        ? `${files.length} dosya okundu · ${combinedMsgs.length} temiz mesaj bulundu.`
-        : `Parsed ${files.length} file(s) · ${combinedMsgs.length} clean messages found.`;
+        ? `${files.length} dosya · ${report.kept.toLocaleString('tr-TR')} temiz mesaj (${report.rawTotal.toLocaleString('tr-TR')} kayıttan ayıklandı)`
+        : `${files.length} file(s) · ${report.kept.toLocaleString()} clean messages (from ${report.rawTotal.toLocaleString()} raw)`;
+
+      const reportBox = $('parse-report');
+      if (reportBox) {
+        const tr = state.settings.lang === 'tr';
+        const items = [
+          [tr ? 'Sistem / Gürültü' : 'System / Noise', `${noiseTotal}`, 'text-amber-300'],
+          [tr ? 'Medya (foto/ses/video)' : 'Media-only', `${mediaTotal}`, 'text-sky-300'],
+          [tr ? 'İfade (tepki)' : 'Reactions', `${report.reactionsCaptured}`, 'text-pink-300'],
+          [tr ? '(edited) temiz' : 'Edited cleaned', `${report.editedCleaned}`, 'text-purple-300'],
+          [tr ? 'Telefon maskeli' : 'Phones masked', `${report.phonesMasked}`, 'text-emerald-300'],
+          [tr ? 'Tekrar atılan' : 'Duplicates', `${report.duplicates}`, 'text-zinc-300']
+        ];
+        reportBox.innerHTML = items.map(([label, val, cls]) =>
+          `<div class="bg-bg/50 border border-white/[0.06] rounded-lg px-2 py-1.5 flex items-center justify-between gap-1">
+            <span class="truncate text-zinc-400">${label}</span>
+            <span class="font-bold ${cls}">${val}</span>
+          </div>`
+        ).join('');
+        reportBox.classList.remove('hidden');
+      }
 
       $('btn-ai-analyze').classList.toggle('hidden', !state.settings.apiKey);
       updateNewDraftAnalysis();
@@ -1820,6 +2040,7 @@ ${sampleText}`;
         };
         $('ig-file-input').value = '';
         $('parse-result').classList.add('hidden');
+        if ($('parse-report')) $('parse-report').classList.add('hidden');
         $('btn-ai-analyze').classList.add('hidden');
         $('new-name').value = '';
         $('new-emoji-display').textContent = defaultEm;
@@ -2121,10 +2342,28 @@ ${sampleText}`;
         e.target.value = '';
       });
 
+      const msgBox = $('messages-container');
+      msgBox.addEventListener('scroll', () => {
+        chatAutoStick = isChatNearBottom(120);
+        updateScrollBottomBtn(false);
+      }, { passive: true });
+
+      $('btn-scroll-bottom').addEventListener('click', () => {
+        chatAutoStick = true;
+        scrollChatToBottom(true);
+      });
+
       $('chat-form').addEventListener('submit', handleSendMessage);
+      $('chat-input').addEventListener('focus', () => {
+        if (chatAutoStick) {
+          setTimeout(() => scrollChatToBottom(false), 180);
+          setTimeout(() => scrollChatToBottom(false), 380);
+        }
+      });
       $('chat-input').addEventListener('input', (e) => {
         e.target.style.height = 'auto';
         e.target.style.height = Math.min(e.target.scrollHeight, 112) + 'px';
+        if (chatAutoStick) scrollChatToBottom(false);
       });
       $('chat-input').addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && !e.shiftKey && window.innerWidth >= 768) {
@@ -2133,7 +2372,21 @@ ${sampleText}`;
         }
       });
 
+      const syncViewportHeight = () => {
+        const vvh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        document.documentElement.style.setProperty('--vvh', `${Math.round(vvh)}px`);
+        if (chatAutoStick && $('active-chat') && !$('active-chat').classList.contains('hidden')) {
+          scrollChatToBottom(false);
+        }
+      };
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncViewportHeight);
+        window.visualViewport.addEventListener('scroll', syncViewportHeight);
+      }
+      syncViewportHeight();
+
       window.addEventListener('resize', () => {
+        syncViewportHeight();
         if (window.innerWidth >= 768) {
           $('sidebar').classList.remove('hidden');
           $('chat-pane').classList.remove('hidden');
